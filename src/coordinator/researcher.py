@@ -12,6 +12,8 @@ from fastapi import APIRouter, Depends
 from fastapi.sse import EventSourceResponse
 
 from coordinator.models import (
+    Acceptance,
+    AcceptanceSubmission,
     AddWorkflow,
     JobState,
     JobSubmission,
@@ -28,7 +30,7 @@ from coordinator.models import (
     Workflow,
     WorkflowStatus,
 )
-from coordinator.problems import INVALID_REQUEST
+from coordinator.problems import INVALID_REQUEST, Problem
 
 router = APIRouter(prefix="/api/v1", tags=["researcher"], responses=INVALID_REQUEST)
 
@@ -165,6 +167,29 @@ async def propose_study_version(study_id: str, study: StudyVersion) -> StudyVers
     return StudyVersionStatus(
         version=study.version, digest=STUDY_DIGEST, approvals=approvals("pending")
     )
+
+
+@router.post(
+    "/studies/{study_id}/versions/{version}/acceptances",
+    status_code=201,
+    responses={
+        409: {
+            "model": Problem,
+            "description": "This member already sent an acceptance with the same at and "
+            "different contents.",
+        }
+    },
+    summary="Accept a study version, with a sealed token for each node the member runs on",
+    response_model_exclude_unset=True,
+)
+async def accept_study_version(
+    study_id: str, version: int, body: AcceptanceSubmission, member: CurrentMember
+) -> Acceptance:
+    """The caller must be the acceptance's member, and a member who can run jobs in that
+    version. Its digest must be the version's, and its nodes ones the version names. The
+    coordinator never opens a sealed token. Sending the same acceptance again changes
+    nothing; a later one replaces it at the nodes."""
+    return body.acceptance
 
 
 @router.get("/studies/{study_id}", summary="A study's versions and each node's approval")

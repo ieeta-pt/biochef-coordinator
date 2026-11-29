@@ -12,7 +12,14 @@ from fastapi.testclient import TestClient
 
 from coordinator import agent, researcher
 from coordinator.main import app
-from tests.documents import MEMBER_KEYS, SIGNATURE, node_decision, statement, task
+from tests.documents import (
+    MEMBER_KEYS,
+    SIGNATURE,
+    acceptance_submission,
+    node_decision,
+    statement,
+    task,
+)
 
 # Without `with`, the lifespan never runs, so no database is needed.
 client = TestClient(app)
@@ -54,6 +61,12 @@ CALLS = [
     ("PUT", f"{R}/me/keys", {"json": {**MEMBER_KEYS, "binding_token": "eyJ..."}}, 200),
     ("POST", f"{R}/studies", {"json": STUDY}, 201),
     ("POST", f"{R}/studies/{{study_id}}/versions", {"json": STUDY}, 201),
+    (
+        "POST",
+        f"{R}/studies/{{study_id}}/versions/{{version}}/acceptances",
+        {"json": acceptance_submission()},
+        201,
+    ),
     ("GET", f"{R}/studies/{{study_id}}", {}, 200),
     (
         "POST",
@@ -76,6 +89,7 @@ CALLS = [
     ("GET", f"{A}/site-list", {}, 200),
     ("POST", f"{A}/poll", {"json": POLL}, 200),
     ("GET", f"{A}/studies/{{study_id}}/versions/{{version}}", {}, 200),
+    ("GET", f"{A}/studies/{{study_id}}/versions/{{version}}/acceptances", {}, 200),
     ("GET", f"{A}/workflows/{{digest}}", {}, 200),
     (
         "POST",
@@ -142,6 +156,25 @@ def test_the_site_list_is_served_exactly_as_it_was_signed():
     response = client.get(f"{A}/site-list")
     assert response.content == agent.SITE_LIST
     assert response.headers["BioChef-Signature"] == agent.SITE_LIST_SIGNATURE
+
+
+def test_a_node_gets_only_its_own_sealed_token_and_it_hashes_to_the_acceptance():
+    for item in client.get(f"{A}/studies/st-01/versions/3/acceptances").json():
+        tokens = item["acceptance"]["sealed_tokens"]
+        raw = base64.b64decode(item["sealed_token"]["ciphertext"])
+        assert tokens == {"biodata-pt": "sha256:" + hashlib.sha256(raw).hexdigest()}
+
+
+def test_an_acceptance_comes_back_byte_for_byte_as_the_member_signed_it():
+    sent = acceptance_submission(at="2026-11-29T10:00:00.000+00:00")
+    response = client.post(f"{R}/studies/st-01/versions/3/acceptances", json=sent)
+    assert response.status_code == 201, response.text
+    assert rfc8785.dumps(response.json()) == rfc8785.dumps(sent["acceptance"])
+
+
+def test_the_mock_study_version_comes_back_as_it_was_signed():
+    response = client.get(f"{A}/studies/st-01/versions/3")
+    assert rfc8785.dumps(response.json()) == rfc8785.dumps(STUDY)
 
 
 def test_a_poll_names_the_version_of_the_site_list_it_would_get():

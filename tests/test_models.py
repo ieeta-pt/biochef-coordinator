@@ -6,19 +6,25 @@ import pytest
 import rfc8785
 from pydantic import ValidationError
 
+from coordinator.agent import study_version
 from coordinator.models import (
+    AcceptanceSubmission,
     Approval,
     JobSubmission,
     KeyRegistration,
     Partial,
+    ResultMember,
     Statement,
+    StudyVersion,
     TaskDecision,
     TaskEvent,
     TaskRefusal,
 )
 from tests.documents import (
     MEMBER_KEYS,
+    SEALED,
     SIGNATURE,
+    acceptance_submission,
     node_decision,
     request_refusal,
     statement,
@@ -250,3 +256,73 @@ def test_a_job_has_one_task_per_node_under_its_request_id():
 def test_a_job_whose_tasks_disagree_is_refused(tasks, message):
     with pytest.raises(ValidationError, match=message):
         JobSubmission.model_validate({"request_id": "rq_1", "tasks": tasks})
+
+
+# Study versions: who can run jobs, until when, and the proposer's signature.
+
+
+def study(**changes):
+    return dump(study_version("st-01", 3)) | changes
+
+
+def test_a_study_version_with_a_result_only_member_comes_back_as_signed():
+    signed = rfc8785.dumps(study(ends_at="2027-06-30T00:00:00.000Z"))
+    document = StudyVersion.model_validate(json.loads(signed))
+    assert rfc8785.dumps(dump(document)) == signed
+    assert isinstance(document.members[2], ResultMember)
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"proposer": "m-03"}, "proposer"),
+        ({"proposer": "m-09"}, "proposer"),
+        ({"members": study()["members"] + [study()["members"][2]]}, "once"),
+        ({"ends_at": "2027-06-30T00:00:00"}, "zone"),
+        ({"signature": "MEQC..."}, "Signature"),
+    ],
+    ids=["result-only proposer", "unlisted proposer", "member twice", "no zone", "bare signature"],
+)
+def test_a_study_version_that_breaks_the_rules_is_refused(changes, message):
+    with pytest.raises(ValidationError, match=message):
+        StudyVersion.model_validate(study(**changes))
+
+
+def test_a_study_version_without_ends_at_is_refused():
+    document = study()
+    del document["ends_at"]
+    with pytest.raises(ValidationError, match="ends_at"):
+        StudyVersion.model_validate(document)
+
+
+def test_a_result_only_member_has_no_login_token():
+    member = {"member": "m-03", "result_key": MEMBER_KEYS["result_key"], "binding_token": "eyJ"}
+    with pytest.raises(ValidationError):
+        StudyVersion.model_validate(study(members=study()["members"][:2] + [member]))
+
+
+# Acceptances: each sealed token is the one the member signed for.
+
+
+def test_an_acceptance_with_the_tokens_it_names_is_accepted():
+    AcceptanceSubmission.model_validate(acceptance_submission())
+
+
+@pytest.mark.parametrize(
+    ("tokens", "changes", "message"),
+    [
+        ({"biodata-pt": {"enc": "age-x25519", "ciphertext": "YWdl"}}, {}, "not the one"),
+        ({"biodata-pt": {"enc": "age-x25519", "ciphertext": "not base64!"}}, {}, "base64"),
+        ({}, {}, "one sealed token"),
+        (None, {"sealed_tokens": {}}, "at least 1"),
+        (
+            {"ifb-fr": {"enc": "age-x25519", "ciphertext": SEALED}},
+            {},
+            "one sealed token",
+        ),
+    ],
+    ids=["another token", "not base64", "missing token", "no nodes", "another node"],
+)
+def test_an_acceptance_whose_tokens_disagree_is_refused(tokens, changes, message):
+    with pytest.raises(ValidationError, match=message):
+        AcceptanceSubmission.model_validate(acceptance_submission(tokens, **changes))
