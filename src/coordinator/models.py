@@ -357,9 +357,9 @@ class EncryptedPayload(Signed):
 
     Decrypted, it is a JSON object with workflow, the workflow to run, whose digest must be
     workflow_digest. It has no visas: each node fetches them itself with the member's
-    sealed token (biochef-infra docs/identity.md). For now each node stages every file of
-    the request's datasets under its own name; mapping them to the workflow's inputs is a
-    follow-up.
+    sealed token (biochef-infra docs/identity.md). Until the payload maps datasets to the
+    workflow's inputs (a follow-up), each input node takes the dataset file named after it
+    (reads takes reads or reads.fastq), or the only file when there is one input and one.
     """
 
     enc: Literal["age-x25519"]

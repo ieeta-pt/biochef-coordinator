@@ -248,7 +248,7 @@
       },
       "EncryptedPayload": {
         "additionalProperties": false,
-        "description": "The task's payload, encrypted for the node with age.\n\nDecrypted, it is a JSON object with workflow, the workflow to run, whose digest must be\nworkflow_digest. It has no visas: each node fetches them itself with the member's\nsealed token (biochef-infra docs/identity.md). For now each node stages every file of\nthe request's datasets under its own name; mapping them to the workflow's inputs is a\nfollow-up.",
+        "description": "The task's payload, encrypted for the node with age.\n\nDecrypted, it is a JSON object with workflow, the workflow to run, whose digest must be\nworkflow_digest. It has no visas: each node fetches them itself with the member's\nsealed token (biochef-infra docs/identity.md). Until the payload maps datasets to the\nworkflow's inputs (a follow-up), each input node takes the dataset file named after it\n(reads takes reads or reads.fastq), or the only file when there is one input and one.",
         "properties": {
           "ciphertext": {
             "description": "The age ciphertext, in its binary form, in base64.",
