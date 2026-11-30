@@ -3,7 +3,7 @@
     "schemas": {
       "Acceptance": {
         "additionalProperties": false,
-        "description": "A member's acceptance of a study version, signed with their signing key.\n\nA member runs jobs at a node only once that node has their acceptance and the token it\nnames. A later acceptance by the same member replaces the earlier one, for example\nafter a token was revoked; nodes keep the one with the latest at.",
+        "description": "A member's acceptance of a study version, signed with their signing key.\n\nA member runs jobs at a node only once that node has their acceptance and the token it\nnames. A later acceptance by the same member replaces the earlier one, for example\nafter a token was revoked; nodes keep the one with the latest at.\n\nAn acceptance is tied to one version's digest, so a new version means every member who\nruns jobs accepts again, with new tokens, and each node files new REMS applications. A\nnode revokes the tokens of a version that can no longer run there (replaced, withdrawn\nor refused) once its decision has left the node. Still open: which changes to a study\nneed the data access committees again.",
         "properties": {
           "at": {
             "format": "date-time",
@@ -14,6 +14,18 @@
             "description": "The study version's digest.",
             "title": "Digest",
             "type": "string"
+          },
+          "licenses": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/AcceptedLicense"
+              },
+              "type": "array"
+            },
+            "default": {},
+            "description": "Per node, the REMS licenses the member accepts there, as the editor showed them. A node accepts in REMS only the licenses named here, so a member is never bound by terms they did not see. License ids belong to each node's REMS. Where the editor reads the licenses from is still open. Only nodes in sealed_tokens.",
+            "title": "Licenses",
+            "type": "object"
           },
           "member": {
             "title": "Member",
@@ -71,6 +83,28 @@
           "sealed_tokens"
         ],
         "title": "AcceptanceSubmission",
+        "type": "object"
+      },
+      "AcceptedLicense": {
+        "additionalProperties": false,
+        "description": "A REMS license the member was shown and accepts at one node",
+        "properties": {
+          "digest": {
+            "description": "The SHA-256 of the license text the member was shown, so that a changed text is never accepted in their name.",
+            "title": "Digest",
+            "type": "string"
+          },
+          "id": {
+            "description": "The license's id in that node's REMS.",
+            "title": "Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "digest"
+        ],
+        "title": "AcceptedLicense",
         "type": "object"
       },
       "ActiveTask": {

@@ -218,12 +218,28 @@ class SealedToken(Signed):
     ciphertext: str = Field(description="The age ciphertext, in its binary form, in base64.")
 
 
+class AcceptedLicense(Signed):
+    """A REMS license the member was shown and accepts at one node"""
+
+    id: int = Field(description="The license's id in that node's REMS.")
+    digest: Digest = Field(
+        description="The SHA-256 of the license text the member was shown, so that a "
+        "changed text is never accepted in their name."
+    )
+
+
 class Acceptance(Signed):
     """A member's acceptance of a study version, signed with their signing key.
 
     A member runs jobs at a node only once that node has their acceptance and the token it
     names. A later acceptance by the same member replaces the earlier one, for example
     after a token was revoked; nodes keep the one with the latest at.
+
+    An acceptance is tied to one version's digest, so a new version means every member who
+    runs jobs accepts again, with new tokens, and each node files new REMS applications. A
+    node revokes the tokens of a version that can no longer run there (replaced, withdrawn
+    or refused) once its decision has left the node. Still open: which changes to a study
+    need the data access committees again.
     """
 
     study_id: str
@@ -235,8 +251,26 @@ class Acceptance(Signed):
         description="Per node, the SHA-256 of the sealed token in its binary form. Only "
         "nodes the study version names.",
     )
+    licenses: dict[str, list[AcceptedLicense]] = Field(
+        default={},
+        description="Per node, the REMS licenses the member accepts there, as the editor "
+        "showed them. A node accepts in REMS only the licenses named here, so a member is "
+        "never bound by terms they did not see. License ids belong to each node's REMS. "
+        "Where the editor reads the licenses from is still open. Only nodes in "
+        "sealed_tokens.",
+    )
     at: Timestamp
     signature: Signature
+
+    @model_validator(mode="after")
+    def _licenses_for_named_nodes_once_each(self) -> Self:
+        if not set(self.licenses) <= set(self.sealed_tokens):
+            raise ValueError("licenses only for nodes the acceptance has a sealed token for")
+        for node, licenses in self.licenses.items():
+            ids = [license.id for license in licenses]
+            if len(set(ids)) != len(ids):
+                raise ValueError(f"each license is named once for {node}")
+        return self
 
 
 def _tokens_match(acceptance: Acceptance, tokens: dict[str, SealedToken]) -> None:

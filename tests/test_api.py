@@ -165,8 +165,13 @@ def test_a_node_gets_only_its_own_sealed_token_and_it_hashes_to_the_acceptance()
         assert tokens == {"biodata-pt": "sha256:" + hashlib.sha256(raw).hexdigest()}
 
 
-def test_an_acceptance_comes_back_byte_for_byte_as_the_member_signed_it():
-    sent = acceptance_submission(at="2026-11-29T10:00:00.000+00:00")
+@pytest.mark.parametrize(
+    "changes",
+    [{}, {"licenses": {"biodata-pt": [{"id": 7, "digest": "sha256:" + "ab" * 32}]}}],
+    ids=["no licenses", "licenses"],
+)
+def test_an_acceptance_comes_back_byte_for_byte_as_the_member_signed_it(changes):
+    sent = acceptance_submission(at="2026-11-29T10:00:00.000+00:00", **changes)
     response = client.post(f"{R}/studies/st-01/versions/3/acceptances", json=sent)
     assert response.status_code == 201, response.text
     assert rfc8785.dumps(response.json()) == rfc8785.dumps(sent["acceptance"])

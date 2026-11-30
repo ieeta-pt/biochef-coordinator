@@ -326,3 +326,37 @@ def test_an_acceptance_with_the_tokens_it_names_is_accepted():
 def test_an_acceptance_whose_tokens_disagree_is_refused(tokens, changes, message):
     with pytest.raises(ValidationError, match=message):
         AcceptanceSubmission.model_validate(acceptance_submission(tokens, **changes))
+
+
+# Licenses: a node accepts in REMS only those the member names, per node.
+
+LICENSE = {"id": 7, "digest": "sha256:" + "ab" * 32}
+
+
+def test_an_acceptance_names_no_licenses_unless_given():
+    parsed = AcceptanceSubmission.model_validate(acceptance_submission())
+    assert parsed.acceptance.licenses == {}
+    assert "licenses" not in parsed.acceptance.model_dump(exclude_unset=True)
+
+
+def test_an_acceptance_names_the_licenses_it_accepts_per_node():
+    parsed = AcceptanceSubmission.model_validate(
+        acceptance_submission(licenses={"biodata-pt": [LICENSE, LICENSE | {"id": 8}]})
+    )
+    assert [lic.id for lic in parsed.acceptance.licenses["biodata-pt"]] == [7, 8]
+
+
+@pytest.mark.parametrize(
+    ("licenses", "message"),
+    [
+        ({"ifb-fr": [LICENSE]}, "only for nodes"),
+        ({"biodata-pt": [LICENSE, LICENSE]}, "named once"),
+        ({"biodata-pt": [LICENSE | {"id": "7"}]}, "valid integer"),
+        ({"biodata-pt": [LICENSE | {"text": "I agree"}]}, "Extra inputs"),
+        ({"biodata-pt": [{"id": 7}]}, "digest"),
+    ],
+    ids=["another node", "twice", "id as text", "unknown field", "no digest"],
+)
+def test_an_acceptance_with_bad_licenses_is_refused(licenses, message):
+    with pytest.raises(ValidationError, match=message):
+        AcceptanceSubmission.model_validate(acceptance_submission(licenses=licenses))
