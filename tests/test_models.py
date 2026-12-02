@@ -309,9 +309,14 @@ def test_a_study_version_without_ends_at_is_refused():
         StudyVersion.model_validate(document)
 
 
-def test_a_result_only_member_has_no_login_token():
-    member = {"member": "m-03", "result_key": MEMBER_KEYS["result_key"], "binding_token": "eyJ"}
-    with pytest.raises(ValidationError):
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("binding_token", "eyJ"), ("signing_key", MEMBER_KEYS["signing_key"])],
+    ids=["binding_token", "signing_key"],
+)
+def test_a_result_only_member_has_no_login_token_and_no_signing_key(field, value):
+    member = {"member": "m-03", "result_key": MEMBER_KEYS["result_key"], field: value}
+    with pytest.raises(ValidationError, match=rf"ResultMember\.{field}\s+Extra inputs"):
         StudyVersion.model_validate(study(members=study()["members"][:2] + [member]))
 
 
