@@ -45,8 +45,8 @@ CurrentMember = Annotated[str, Depends(current_member)]
 
 
 NODES = ["biodata-pt", "ifb-fr", "nottingham"]
-STUDY_DIGEST = "sha256:9f2c..."
-WORKFLOW_DIGEST = "sha256:41ab..."
+STUDY_DIGEST = "sha256:9f2c" + "0" * 60
+WORKFLOW_DIGEST = "sha256:41ab" + "0" * 60
 APPROVED_AT = datetime(2026, 10, 22, 9, 12, tzinfo=UTC)
 SUBMITTED_AT = datetime(2026, 10, 22, 10, 0, tzinfo=UTC)
 
@@ -119,9 +119,9 @@ def partial(node: str, task_id: str) -> Partial:
             "workflow_digest": WORKFLOW_DIGEST,
             "node": node,
             "decision": "released",
-            "ciphertext_digest": "sha256:5d1a...",
+            "ciphertext_digest": "sha256:5d1a" + "0" * 60,
             "ciphertext_size": 13672,
-            "recipient_keys": ["sha256:c41e..."],
+            "recipient_keys": ["sha256:c41e" + "0" * 60],
         },
     }
     return Partial(
@@ -198,10 +198,12 @@ async def get_study(study_id: str) -> Study:
         study_id=study_id,
         versions=[
             StudyVersionStatus(
-                version=2, digest="sha256:1c7e...", approvals=approvals("superseded")
+                version=2, digest="sha256:1c7e" + "0" * 60, approvals=approvals("superseded")
             ),
             StudyVersionStatus(version=3, digest=STUDY_DIGEST, approvals=approvals("approved")),
-            StudyVersionStatus(version=4, digest="sha256:e07b...", approvals=approvals("pending")),
+            StudyVersionStatus(
+                version=4, digest="sha256:e07b" + "0" * 60, approvals=approvals("pending")
+            ),
         ],
     )
 

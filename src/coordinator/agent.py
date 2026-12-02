@@ -44,8 +44,8 @@ def current_node() -> str:
 CurrentNode = Annotated[str, Depends(current_node)]
 
 
-STUDY_DIGEST = "sha256:9f2c..."
-WORKFLOW_DIGEST = "sha256:41ab..."
+STUDY_DIGEST = "sha256:9f2c" + "0" * 60
+WORKFLOW_DIGEST = "sha256:41ab" + "0" * 60
 # The agent's default interval (BIOCHEF_COORDINATOR_POLL_SECONDS).
 POLL_INTERVAL_S = 30
 LEASE_S = 3 * POLL_INTERVAL_S
@@ -134,7 +134,7 @@ def study_version(study_id: str, version: int) -> StudyVersion:
         {
             "study_id": study_id,
             "version": version,
-            **({"previous_digest": "sha256:1c7e..."} if version > 1 else {}),
+            **({"previous_digest": "sha256:1c7e" + "0" * 60} if version > 1 else {}),
             "goal": "Allele frequencies of variant X in three cohorts",
             "members": [
                 member("m-01", "a1b2c3...@lifescience-ri.eu"),
@@ -144,17 +144,17 @@ def study_version(study_id: str, version: int) -> StudyVersion:
             "nodes": [
                 {
                     "node": "biodata-pt",
-                    "encryption_key": "sha256:3f9a...",
+                    "encryption_key": "sha256:3f9a" + "0" * 60,
                     "datasets": ["EGAD00001001234"],
                 },
                 {
                     "node": "ifb-fr",
-                    "encryption_key": "sha256:77c0...",
+                    "encryption_key": "sha256:77c0" + "0" * 60,
                     "datasets": ["EGAD00001005678"],
                 },
                 {
                     "node": "nottingham",
-                    "encryption_key": "sha256:b812...",
+                    "encryption_key": "sha256:b812" + "0" * 60,
                     "datasets": ["EGAD00001009012"],
                 },
             ],
@@ -211,7 +211,7 @@ def task_for(node: str, now: datetime) -> TaskEnvelope:
                 "node": node,
                 "datasets": ["EGAD00001001234"],
                 "not_after": f"{now + timedelta(days=7):%Y-%m-%dT%H:%M:%SZ}",
-                "payload_digest": "sha256:77d1...",
+                "payload_digest": "sha256:77d1" + "0" * 60,
             },
             "signature": {"alg": "ES256", "sig": SIGNATURE},
             "payload": {"enc": "age-x25519", "ciphertext": "YWdlLWVuY3J5cHRpb24..."},
@@ -261,7 +261,9 @@ async def poll(body: PollRequest, node: CurrentNode) -> PollResponse:
         ],
         tasks=[task_for(node, now)] if capacity.accepting and capacity.slots_free > 0 else [],
         pending_approvals=[
-            PendingApproval(kind="study", study_id="st-01", version=4, digest="sha256:e07b..."),
+            PendingApproval(
+                kind="study", study_id="st-01", version=4, digest="sha256:e07b" + "0" * 60
+            ),
             PendingApproval(kind="workflow", study_id="st-01", version=3, digest=WORKFLOW_DIGEST),
         ],
         acceptances=[NewAcceptance(study_id="st-01", version=3, member="m-02")],

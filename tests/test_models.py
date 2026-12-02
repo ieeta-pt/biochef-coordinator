@@ -23,6 +23,7 @@ from coordinator.models import (
 from tests.documents import (
     MEMBER_KEYS,
     SEALED,
+    SEALED_DIGEST,
     SIGNATURE,
     acceptance_submission,
     node_decision,
@@ -326,6 +327,20 @@ def test_an_acceptance_with_the_tokens_it_names_is_accepted():
 def test_an_acceptance_whose_tokens_disagree_is_refused(tokens, changes, message):
     with pytest.raises(ValidationError, match=message):
         AcceptanceSubmission.model_validate(acceptance_submission(tokens, **changes))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"digest": "sha256:" + "A" * 64},
+        {"sealed_tokens": {"biodata-pt": SEALED_DIGEST[:-1]}},
+        {"licenses": {"biodata-pt": [{"id": 7, "digest": "ab" * 32}]}},
+    ],
+    ids=["study digest in uppercase", "token digest too short", "license digest without sha256:"],
+)
+def test_a_digest_is_sha256_and_64_lowercase_hex_digits(changes):
+    with pytest.raises(ValidationError, match="should match pattern"):
+        AcceptanceSubmission.model_validate(acceptance_submission(**changes))
 
 
 # Licenses: a node accepts in REMS only those the member names, per node.

@@ -19,10 +19,10 @@ from pydantic import (
     model_validator,
 )
 
-Digest = str
+Digest = Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")]
 """A SHA-256 digest: sha256: and 64 lowercase hex digits."""
 
-Fingerprint = str
+Fingerprint = Digest
 """A public key's fingerprint: sha256: and the SHA-256, in lowercase hex, of the key
 exactly as the site list writes it. For an age key, that is its recipient string."""
 

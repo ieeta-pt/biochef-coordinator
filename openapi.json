@@ -12,6 +12,7 @@
           },
           "digest": {
             "description": "The study version's digest.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Digest",
             "type": "string"
           },
@@ -33,6 +34,7 @@
           },
           "sealed_tokens": {
             "additionalProperties": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "type": "string"
             },
             "description": "Per node, the SHA-256 of the sealed token in its binary form. Only nodes the study version names.",
@@ -91,6 +93,7 @@
         "properties": {
           "digest": {
             "description": "The SHA-256 of the license text the member was shown, so that a changed text is never accepted in their name.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Digest",
             "type": "string"
           },
@@ -348,6 +351,7 @@
           },
           "payload_digest": {
             "description": "The SHA-256 of the decrypted payload.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Payload Digest",
             "type": "string"
           },
@@ -356,6 +360,7 @@
             "type": "string"
           },
           "study_digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Digest",
             "type": "string"
           },
@@ -368,6 +373,7 @@
             "type": "integer"
           },
           "workflow_digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Workflow Digest",
             "type": "string"
           }
@@ -433,6 +439,7 @@
             "type": "array"
           },
           "workflow_digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Workflow Digest",
             "type": "string"
           }
@@ -784,6 +791,7 @@
           "ciphertext_digest": {
             "anyOf": [
               {
+                "pattern": "^sha256:[0-9a-f]{64}$",
                 "type": "string"
               },
               {
@@ -822,6 +830,7 @@
             "anyOf": [
               {
                 "items": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
                   "type": "string"
                 },
                 "type": "array"
@@ -838,6 +847,7 @@
             "type": "string"
           },
           "study_digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Digest",
             "type": "string"
           },
@@ -854,6 +864,7 @@
             "type": "string"
           },
           "workflow_digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Workflow Digest",
             "type": "string"
           }
@@ -877,6 +888,7 @@
         "properties": {
           "digest": {
             "description": "The study version's digest, or the workflow's.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Digest",
             "type": "string"
           },
@@ -1308,6 +1320,7 @@
         "properties": {
           "certificate": {
             "description": "sha256: and the SHA-256, in lowercase hex, of the node's client certificate in DER.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Certificate",
             "type": "string"
           },
@@ -1468,6 +1481,7 @@
           },
           "encryption_key": {
             "description": "Fingerprint of the node's encryption key, the age recipient on the site list.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Encryption Key",
             "type": "string"
           },
@@ -1526,6 +1540,7 @@
           "previous_digest": {
             "anyOf": [
               {
+                "pattern": "^sha256:[0-9a-f]{64}$",
                 "type": "string"
               },
               {
@@ -1585,6 +1600,7 @@
             "type": "array"
           },
           "digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Digest",
             "type": "string"
           },
@@ -1868,6 +1884,7 @@
           "subject_hash": {
             "anyOf": [
               {
+                "pattern": "^sha256:[0-9a-f]{64}$",
                 "type": "string"
               },
               {
@@ -2018,6 +2035,7 @@
             "type": "array"
           },
           "digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Digest",
             "type": "string"
           },
