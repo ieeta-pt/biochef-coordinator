@@ -1,5 +1,7 @@
 """The rules the request and response models enforce."""
 
+import base64
+import hashlib
 import json
 
 import pytest
@@ -281,8 +283,19 @@ def test_a_study_version_with_a_result_only_member_comes_back_as_signed():
         ({"members": study()["members"] + [study()["members"][2]]}, "once"),
         ({"ends_at": "2027-06-30T00:00:00"}, "zone"),
         ({"signature": "MEQC..."}, "Signature"),
+        (
+            {"members": study()["members"][:2] + [study()["members"][2] | {"member": "m" * 65}]},
+            "at most 64",
+        ),
     ],
-    ids=["result-only proposer", "unlisted proposer", "member twice", "no zone", "bare signature"],
+    ids=[
+        "result-only proposer",
+        "unlisted proposer",
+        "member twice",
+        "no zone",
+        "bare signature",
+        "member id too long",
+    ],
 )
 def test_a_study_version_that_breaks_the_rules_is_refused(changes, message):
     with pytest.raises(ValidationError, match=message):
@@ -375,3 +388,54 @@ def test_an_acceptance_names_the_licenses_it_accepts_per_node():
 def test_an_acceptance_with_bad_licenses_is_refused(licenses, message):
     with pytest.raises(ValidationError, match=message):
         AcceptanceSubmission.model_validate(acceptance_submission(licenses=licenses))
+
+
+# Limits: the coordinator never stores an unbounded acceptance.
+
+
+def bounded(nodes=1, node_chars=10, licenses=0, member="m-02", ciphertext=SEALED):
+    """An acceptance with this many nodes, each with its token, and licenses at the first."""
+    names = [f"{i:02}".ljust(node_chars, "n") for i in range(nodes)]
+    digest = "sha256:" + hashlib.sha256(base64.b64decode(ciphertext)).hexdigest()
+    return acceptance_submission(
+        {name: {"enc": "age-x25519", "ciphertext": ciphertext} for name in names},
+        member=member,
+        sealed_tokens={name: digest for name in names},
+        licenses={names[0]: [LICENSE | {"id": i} for i in range(licenses)]},
+    )
+
+
+def test_an_acceptance_at_every_limit_is_accepted():
+    longest = base64.b64encode(bytes(12_288)).decode()
+    assert len(longest) == 16_384
+    AcceptanceSubmission.model_validate(
+        bounded(nodes=64, node_chars=64, licenses=32, member="m" * 64, ciphertext=longest)
+    )
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        bounded(member="m" * 65),
+        bounded(node_chars=65),
+        acceptance_submission({}, sealed_tokens={f"{i:02}": SEALED_DIGEST for i in range(65)}),
+        bounded(licenses=33),
+        bounded(ciphertext=base64.b64encode(bytes(12_291)).decode()),
+        acceptance_submission(
+            {f"{i:02}": {"enc": "age-x25519", "ciphertext": SEALED} for i in range(65)}
+        ),
+        acceptance_submission(licenses={f"{i:02}": [LICENSE] for i in range(65)}),
+    ],
+    ids=[
+        "member id",
+        "node name",
+        "nodes",
+        "licenses at a node",
+        "sealed token",
+        "tokens sent",
+        "nodes with licenses",
+    ],
+)
+def test_an_acceptance_past_a_limit_is_refused(document):
+    with pytest.raises(ValidationError, match="at most"):
+        AcceptanceSubmission.model_validate(document)

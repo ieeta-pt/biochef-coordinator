@@ -3,7 +3,7 @@
     "schemas": {
       "Acceptance": {
         "additionalProperties": false,
-        "description": "A member's acceptance of a study version, signed with their signing key.\n\nA member runs jobs at a node only once that node has their acceptance and the token it\nnames. A later acceptance by the same member replaces the earlier one, for example\nafter a token was revoked; nodes keep the one with the latest at.\n\nAn acceptance is tied to one version's digest, so a new version means every member who\nruns jobs accepts again, with new tokens, and each node files new REMS applications. A\nnode revokes the tokens of a version that can no longer run there (replaced, withdrawn\nor refused) once its decision has left the node. Still open: which changes to a study\nneed the data access committees again.",
+        "description": "A member's acceptance of a study version, signed with their signing key.\n\nA member runs jobs at a node only once that node has their acceptance and the token it\nnames. A later acceptance by the same member replaces the earlier one, for example\nafter a token was revoked; nodes keep the one with the latest at.\n\nAn acceptance is tied to one version's digest, so a new version means every member who\nruns jobs accepts again, with new tokens, and each node files new REMS applications. A\nnode revokes the tokens of a version that can no longer run there (replaced, withdrawn\nor refused) once its decision has left the node. Still open: which changes to a study\nneed the data access committees again.\n\nIts member, nodes, licenses and tokens have upper limits (MAX_ID_CHARS and the rest), so\nthat the coordinator never stores an unbounded acceptance.",
         "properties": {
           "at": {
             "format": "date-time",
@@ -21,14 +21,20 @@
               "items": {
                 "$ref": "#/components/schemas/AcceptedLicense"
               },
+              "maxItems": 32,
               "type": "array"
             },
             "default": {},
             "description": "Per node, the REMS licenses the member accepts there, as the editor showed them. A node accepts in REMS only the licenses named here, so a member is never bound by terms they did not see. License ids belong to each node's REMS. Where the editor reads the licenses from is still open. Only nodes in sealed_tokens.",
+            "maxProperties": 64,
+            "propertyNames": {
+              "maxLength": 64
+            },
             "title": "Licenses",
             "type": "object"
           },
           "member": {
+            "maxLength": 64,
             "title": "Member",
             "type": "string"
           },
@@ -38,7 +44,11 @@
               "type": "string"
             },
             "description": "Per node, the SHA-256 of the sealed token in its binary form. Only nodes the study version names.",
+            "maxProperties": 64,
             "minProperties": 1,
+            "propertyNames": {
+              "maxLength": 64
+            },
             "title": "Sealed Tokens",
             "type": "object"
           },
@@ -75,6 +85,10 @@
           "sealed_tokens": {
             "additionalProperties": {
               "$ref": "#/components/schemas/SealedToken"
+            },
+            "maxProperties": 64,
+            "propertyNames": {
+              "maxLength": 64
             },
             "title": "Sealed Tokens",
             "type": "object"
@@ -584,6 +598,7 @@
           },
           "member": {
             "description": "The member's id in the study, an opaque value such as m-02. Never shown as a name.",
+            "maxLength": 64,
             "title": "Member",
             "type": "string"
           },
@@ -1149,6 +1164,7 @@
         "description": "A member who only receives results: no signing key, no login token, no jobs",
         "properties": {
           "member": {
+            "maxLength": 64,
             "title": "Member",
             "type": "string"
           },
@@ -1171,6 +1187,7 @@
         "properties": {
           "ciphertext": {
             "description": "The age ciphertext, in its binary form, in base64.",
+            "maxLength": 16384,
             "title": "Ciphertext",
             "type": "string"
           },

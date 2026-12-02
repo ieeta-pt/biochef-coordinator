@@ -26,6 +26,22 @@ Fingerprint = Digest
 """A public key's fingerprint: sha256: and the SHA-256, in lowercase hex, of the key
 exactly as the site list writes it. For an age key, that is its recipient string."""
 
+# Limits on what a member sends, so that the coordinator never stores an unbounded document.
+MAX_ID_CHARS = 64
+"""A member's id or a node's name: short opaque values such as m-02 or biodata-pt."""
+MAX_NODES = 64
+"""Nodes one acceptance names: well above the size of the federation."""
+MAX_LICENSES = 32
+"""REMS licenses the member accepts at one node: a resource and its workflow carry a few."""
+MAX_SEALED_TOKEN_CHARS = 16_384
+"""A sealed token in base64, about 12 KiB: a refresh token and age's header take 1 to 2 KiB."""
+
+MemberId = Annotated[str, StringConstraints(max_length=MAX_ID_CHARS)]
+"""A member's id in the study, an opaque value such as m-02."""
+
+NodeName = Annotated[str, StringConstraints(max_length=MAX_ID_CHARS)]
+"""A node's name, as the site list writes it."""
+
 
 def _says_its_zone(value: str) -> str:
     try:
@@ -111,7 +127,7 @@ class KeyRegistration(Signed):
 class Member(Signed):
     """A member who can run jobs, once they have accepted the study version"""
 
-    member: str = Field(
+    member: MemberId = Field(
         description="The member's id in the study, an opaque value such as m-02. Never "
         "shown as a name."
     )
@@ -124,7 +140,7 @@ class Member(Signed):
 class ResultMember(Signed):
     """A member who only receives results: no signing key, no login token, no jobs"""
 
-    member: str
+    member: MemberId
     result_key: AgeRecipient
 
 
@@ -215,7 +231,10 @@ class SealedToken(Signed):
     """
 
     enc: Literal["age-x25519"]
-    ciphertext: str = Field(description="The age ciphertext, in its binary form, in base64.")
+    ciphertext: str = Field(
+        max_length=MAX_SEALED_TOKEN_CHARS,
+        description="The age ciphertext, in its binary form, in base64.",
+    )
 
 
 class AcceptedLicense(Signed):
@@ -226,6 +245,10 @@ class AcceptedLicense(Signed):
         description="The SHA-256 of the license text the member was shown, so that a "
         "changed text is never accepted in their name."
     )
+
+
+NodeLicenses = Annotated[list[AcceptedLicense], Field(max_length=MAX_LICENSES)]
+"""The licenses a member accepts at one node."""
 
 
 class Acceptance(Signed):
@@ -240,19 +263,24 @@ class Acceptance(Signed):
     node revokes the tokens of a version that can no longer run there (replaced, withdrawn
     or refused) once its decision has left the node. Still open: which changes to a study
     need the data access committees again.
+
+    Its member, nodes, licenses and tokens have upper limits (MAX_ID_CHARS and the rest), so
+    that the coordinator never stores an unbounded acceptance.
     """
 
     study_id: str
     version: int
     digest: Digest = Field(description="The study version's digest.")
-    member: str
-    sealed_tokens: dict[str, Digest] = Field(
+    member: MemberId
+    sealed_tokens: dict[NodeName, Digest] = Field(
         min_length=1,
+        max_length=MAX_NODES,
         description="Per node, the SHA-256 of the sealed token in its binary form. Only "
         "nodes the study version names.",
     )
-    licenses: dict[str, list[AcceptedLicense]] = Field(
+    licenses: dict[NodeName, NodeLicenses] = Field(
         default={},
+        max_length=MAX_NODES,
         description="Per node, the REMS licenses the member accepts there, as the editor "
         "showed them. A node accepts in REMS only the licenses named here, so a member is "
         "never bound by terms they did not see. License ids belong to each node's REMS. "
@@ -283,7 +311,7 @@ class AcceptanceSubmission(BaseModel):
     """POST /studies/{id}/versions/{v}/acceptances: the acceptance and every token it names"""
 
     acceptance: Acceptance
-    sealed_tokens: dict[str, SealedToken]
+    sealed_tokens: dict[NodeName, SealedToken] = Field(max_length=MAX_NODES)
 
     @model_validator(mode="after")
     def _one_token_per_node_named(self) -> Self:
