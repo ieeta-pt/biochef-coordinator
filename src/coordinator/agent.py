@@ -3,6 +3,8 @@
 Every operation answers with fixed example data. Nothing is checked or stored yet.
 """
 
+import base64
+import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
@@ -10,13 +12,17 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Response
 
 from coordinator.models import (
+    Acceptance,
     Approval,
     ControlMessage,
     Lease,
+    NewAcceptance,
+    NodeAcceptance,
     PartialCommit,
     PendingApproval,
     PollRequest,
     PollResponse,
+    SealedToken,
     SiteList,
     StudyVersion,
     TaskDecision,
@@ -38,8 +44,8 @@ def current_node() -> str:
 CurrentNode = Annotated[str, Depends(current_node)]
 
 
-STUDY_DIGEST = "sha256:9f2c..."
-WORKFLOW_DIGEST = "sha256:41ab..."
+STUDY_DIGEST = "sha256:9f2c" + "0" * 60
+WORKFLOW_DIGEST = "sha256:41ab" + "0" * 60
 # The agent's default interval (BIOCHEF_COORDINATOR_POLL_SECONDS).
 POLL_INTERVAL_S = 30
 LEASE_S = 3 * POLL_INTERVAL_S
@@ -91,6 +97,7 @@ SITE_LIST = b"""{
 }
 """
 SITE_LIST_SIGNATURE = "7vE1qDk3..."
+SIGNATURE = "bobNhux-wvGPdvB6n0CSs1b_L6OUorYQozoK5wNb0AHoC-kTP8lx_H2lse3WApBvbgvNUxk3sGAUckbypHT0Vw"
 # Read from the bytes, so a poll never names a version the list does not have.
 SITE_LIST_VERSION: int = json.loads(SITE_LIST)["version"]
 
@@ -127,26 +134,27 @@ def study_version(study_id: str, version: int) -> StudyVersion:
         {
             "study_id": study_id,
             "version": version,
-            **({"previous_digest": "sha256:1c7e..."} if version > 1 else {}),
+            **({"previous_digest": "sha256:1c7e" + "0" * 60} if version > 1 else {}),
             "goal": "Allele frequencies of variant X in three cohorts",
             "members": [
                 member("m-01", "a1b2c3...@lifescience-ri.eu"),
                 member("m-02", "d4e5f6...@lifescience-ri.eu"),
+                {"member": "m-03", "result_key": MEMBER_KEYS["m-02"]["result_key"]},
             ],
             "nodes": [
                 {
                     "node": "biodata-pt",
-                    "encryption_key": "sha256:3f9a...",
+                    "encryption_key": "sha256:3f9a" + "0" * 60,
                     "datasets": ["EGAD00001001234"],
                 },
                 {
                     "node": "ifb-fr",
-                    "encryption_key": "sha256:77c0...",
+                    "encryption_key": "sha256:77c0" + "0" * 60,
                     "datasets": ["EGAD00001005678"],
                 },
                 {
                     "node": "nottingham",
-                    "encryption_key": "sha256:b812...",
+                    "encryption_key": "sha256:b812" + "0" * 60,
                     "datasets": ["EGAD00001009012"],
                 },
             ],
@@ -157,8 +165,32 @@ def study_version(study_id: str, version: int) -> StudyVersion:
                 "max_bytes": 1048576,
             },
             "result_recipients": "submitter",
+            "ends_at": "2027-06-30T00:00:00Z",
             "proposer": "m-01",
-            "signature": "MEQC...",
+            "signature": {"alg": "ES256", "sig": SIGNATURE},
+        }
+    )
+
+
+# A sealed token is opaque to the coordinator: any age ciphertext, here a short fake one.
+SEALED_TOKEN = SealedToken(
+    enc="age-x25519", ciphertext=base64.b64encode(b"age-encryption.org/v1\n-> X25519 ...").decode()
+)
+SEALED_TOKEN_DIGEST = (
+    "sha256:" + hashlib.sha256(base64.b64decode(SEALED_TOKEN.ciphertext)).hexdigest()
+)
+
+
+def acceptance(study_id: str, version: int, member: str, node: str) -> Acceptance:
+    return Acceptance.model_validate(
+        {
+            "study_id": study_id,
+            "version": version,
+            "digest": STUDY_DIGEST,
+            "member": member,
+            "sealed_tokens": {node: SEALED_TOKEN_DIGEST},
+            "at": "2026-11-29T10:00:00Z",
+            "signature": {"alg": "ES256", "sig": SIGNATURE},
         }
     )
 
@@ -179,13 +211,9 @@ def task_for(node: str, now: datetime) -> TaskEnvelope:
                 "node": node,
                 "datasets": ["EGAD00001001234"],
                 "not_after": f"{now + timedelta(days=7):%Y-%m-%dT%H:%M:%SZ}",
-                "payload_digest": "sha256:77d1...",
+                "payload_digest": "sha256:77d1" + "0" * 60,
             },
-            "signature": {
-                "alg": "ES256",
-                "sig": "bobNhux-wvGPdvB6n0CSs1b_L6OUorYQozoK5wNb0AHoC-"
-                "kTP8lx_H2lse3WApBvbgvNUxk3sGAUckbypHT0Vw",
-            },
+            "signature": {"alg": "ES256", "sig": SIGNATURE},
             "payload": {"enc": "age-x25519", "ciphertext": "YWdlLWVuY3J5cHRpb24..."},
         }
     )
@@ -233,9 +261,12 @@ async def poll(body: PollRequest, node: CurrentNode) -> PollResponse:
         ],
         tasks=[task_for(node, now)] if capacity.accepting and capacity.slots_free > 0 else [],
         pending_approvals=[
-            PendingApproval(kind="study", study_id="st-01", version=4, digest="sha256:e07b..."),
+            PendingApproval(
+                kind="study", study_id="st-01", version=4, digest="sha256:e07b" + "0" * 60
+            ),
             PendingApproval(kind="workflow", study_id="st-01", version=3, digest=WORKFLOW_DIGEST),
         ],
+        acceptances=[NewAcceptance(study_id="st-01", version=3, member="m-02")],
         control=[ControlMessage(type="cancel", task_id="tk_6ff0...", attempt=1)],
     )
 
@@ -249,6 +280,24 @@ async def poll(body: PollRequest, node: CurrentNode) -> PollResponse:
 async def get_study_version(study_id: str, version: int, node: CurrentNode) -> StudyVersion:
     """Only for the nodes the version names."""
     return study_version(study_id, version)
+
+
+@router.get(
+    "/studies/{study_id}/versions/{version}/acceptances",
+    summary="The members' acceptances of a study version, each with this node's sealed token",
+    responses=NOT_FOR_THIS_NODE,
+    response_model_exclude_unset=True,
+)
+async def list_acceptances(study_id: str, version: int, node: CurrentNode) -> list[NodeAcceptance]:
+    """Only acceptances that name the calling node, and only its own sealed token. The node
+    checks each acceptance's signature with the member's signing key in the study version,
+    and the token against its hash, before it opens the token."""
+    return [
+        NodeAcceptance(
+            acceptance=acceptance(study_id, version, member, node), sealed_token=SEALED_TOKEN
+        )
+        for member in ["m-01", "m-02"]
+    ]
 
 
 @router.get(

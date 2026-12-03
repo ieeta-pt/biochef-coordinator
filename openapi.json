@@ -1,6 +1,129 @@
 {
   "components": {
     "schemas": {
+      "Acceptance": {
+        "additionalProperties": false,
+        "description": "A member's acceptance of a study version, signed with their signing key.\n\nA member runs jobs at a node only once that node has their acceptance and the token it\nnames. A later acceptance by the same member replaces the earlier one, for example\nafter a token was revoked; nodes keep the one with the latest at.\n\nAn acceptance is tied to one version's digest, so a new version means every member who\nruns jobs accepts again, with new tokens, and each node files new REMS applications. A\nnode revokes the tokens of a version that can no longer run there (replaced, withdrawn\nor refused) once its decision has left the node. Still open: which changes to a study\nneed the data access committees again.\n\nIts member, nodes, licenses and tokens have upper limits (MAX_ID_CHARS and the rest), so\nthat the coordinator never stores an unbounded acceptance.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "digest": {
+            "description": "The study version's digest.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "licenses": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/AcceptedLicense"
+              },
+              "maxItems": 32,
+              "type": "array"
+            },
+            "default": {},
+            "description": "Per node, the REMS licenses the member accepts there, as the editor showed them. A node accepts in REMS only the licenses named here, so a member is never bound by terms they did not see. License ids belong to each node's REMS. Where the editor reads the licenses from is still open. Only nodes in sealed_tokens.",
+            "maxProperties": 64,
+            "propertyNames": {
+              "maxLength": 64
+            },
+            "title": "Licenses",
+            "type": "object"
+          },
+          "member": {
+            "maxLength": 64,
+            "title": "Member",
+            "type": "string"
+          },
+          "sealed_tokens": {
+            "additionalProperties": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "description": "Per node, the SHA-256 of the sealed token in its binary form. Only nodes the study version names.",
+            "maxProperties": 64,
+            "minProperties": 1,
+            "propertyNames": {
+              "maxLength": 64
+            },
+            "title": "Sealed Tokens",
+            "type": "object"
+          },
+          "signature": {
+            "$ref": "#/components/schemas/Signature"
+          },
+          "study_id": {
+            "title": "Study Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "study_id",
+          "version",
+          "digest",
+          "member",
+          "sealed_tokens",
+          "at",
+          "signature"
+        ],
+        "title": "Acceptance",
+        "type": "object"
+      },
+      "AcceptanceSubmission": {
+        "description": "POST /studies/{id}/versions/{v}/acceptances: the acceptance and every token it names",
+        "properties": {
+          "acceptance": {
+            "$ref": "#/components/schemas/Acceptance"
+          },
+          "sealed_tokens": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SealedToken"
+            },
+            "maxProperties": 64,
+            "propertyNames": {
+              "maxLength": 64
+            },
+            "title": "Sealed Tokens",
+            "type": "object"
+          }
+        },
+        "required": [
+          "acceptance",
+          "sealed_tokens"
+        ],
+        "title": "AcceptanceSubmission",
+        "type": "object"
+      },
+      "AcceptedLicense": {
+        "additionalProperties": false,
+        "description": "A REMS license the member was shown and accepts at one node",
+        "properties": {
+          "digest": {
+            "description": "The SHA-256 of the license text the member was shown, so that a changed text is never accepted in their name.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "id": {
+            "description": "The license's id in that node's REMS.",
+            "title": "Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "digest"
+        ],
+        "title": "AcceptedLicense",
+        "type": "object"
+      },
       "ActiveTask": {
         "description": "A task the agent holds. Listing its lease renews it",
         "properties": {
@@ -176,7 +299,7 @@
       },
       "EncryptedPayload": {
         "additionalProperties": false,
-        "description": "The task's payload, encrypted for the node with age.\n\nDecrypted, it is a JSON object: workflow, the workflow to run, whose digest must be\nworkflow_digest, and visas, the member's GA4GH visas as JWTs.",
+        "description": "The task's payload, encrypted for the node with age.\n\nDecrypted, it is a JSON object with workflow, the workflow to run, whose digest must be\nworkflow_digest. It has no visas: each node fetches them itself with the member's\nsealed token (biochef-infra docs/identity.md). Until the payload maps datasets to the\nworkflow's inputs (a follow-up), a provisional convention applies: each input node takes\nthe one dataset file named after it (reads takes reads or reads.fastq). A node refuses\nanything it cannot match, and never guesses.",
         "properties": {
           "ciphertext": {
             "description": "The age ciphertext, in its binary form, in base64.",
@@ -242,6 +365,7 @@
           },
           "payload_digest": {
             "description": "The SHA-256 of the decrypted payload.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Payload Digest",
             "type": "string"
           },
@@ -250,6 +374,7 @@
             "type": "string"
           },
           "study_digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Digest",
             "type": "string"
           },
@@ -262,6 +387,7 @@
             "type": "integer"
           },
           "workflow_digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Workflow Digest",
             "type": "string"
           }
@@ -327,6 +453,7 @@
             "type": "array"
           },
           "workflow_digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Workflow Digest",
             "type": "string"
           }
@@ -459,7 +586,7 @@
       },
       "Member": {
         "additionalProperties": false,
-        "description": "A researcher as listed in a study version",
+        "description": "A member who can run jobs, once they have accepted the study version",
         "properties": {
           "binding_token": {
             "title": "Binding Token",
@@ -471,6 +598,7 @@
           },
           "member": {
             "description": "The member's id in the study, an opaque value such as m-02. Never shown as a name.",
+            "maxLength": 64,
             "title": "Member",
             "type": "string"
           },
@@ -491,6 +619,47 @@
           "binding_token"
         ],
         "title": "Member",
+        "type": "object"
+      },
+      "NewAcceptance": {
+        "description": "An acceptance that names this node, waiting to be fetched",
+        "properties": {
+          "member": {
+            "title": "Member",
+            "type": "string"
+          },
+          "study_id": {
+            "title": "Study Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "study_id",
+          "version",
+          "member"
+        ],
+        "title": "NewAcceptance",
+        "type": "object"
+      },
+      "NodeAcceptance": {
+        "description": "An acceptance as one node gets it, with only that node's sealed token",
+        "properties": {
+          "acceptance": {
+            "$ref": "#/components/schemas/Acceptance"
+          },
+          "sealed_token": {
+            "$ref": "#/components/schemas/SealedToken"
+          }
+        },
+        "required": [
+          "acceptance",
+          "sealed_token"
+        ],
+        "title": "NodeAcceptance",
         "type": "object"
       },
       "NodeApproval": {
@@ -637,6 +806,7 @@
           "ciphertext_digest": {
             "anyOf": [
               {
+                "pattern": "^sha256:[0-9a-f]{64}$",
                 "type": "string"
               },
               {
@@ -675,6 +845,7 @@
             "anyOf": [
               {
                 "items": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
                   "type": "string"
                 },
                 "type": "array"
@@ -691,6 +862,7 @@
             "type": "string"
           },
           "study_digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Digest",
             "type": "string"
           },
@@ -707,6 +879,7 @@
             "type": "string"
           },
           "workflow_digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Workflow Digest",
             "type": "string"
           }
@@ -730,6 +903,7 @@
         "properties": {
           "digest": {
             "description": "The study version's digest, or the workflow's.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Digest",
             "type": "string"
           },
@@ -796,6 +970,14 @@
       },
       "PollResponse": {
         "properties": {
+          "acceptances": {
+            "description": "Acceptances that name this node and that it has not fetched yet. The agent fetches them with GET /studies/{id}/versions/{v}/acceptances.",
+            "items": {
+              "$ref": "#/components/schemas/NewAcceptance"
+            },
+            "title": "Acceptances",
+            "type": "array"
+          },
           "control": {
             "items": {
               "$ref": "#/components/schemas/ControlMessage"
@@ -847,6 +1029,7 @@
           "leases",
           "tasks",
           "pending_approvals",
+          "acceptances",
           "control"
         ],
         "title": "PollResponse",
@@ -976,9 +1159,54 @@
         "title": "RequestRefusal",
         "type": "object"
       },
+      "ResultMember": {
+        "additionalProperties": false,
+        "description": "A member who only receives results: no signing key, no login token, no jobs",
+        "properties": {
+          "member": {
+            "maxLength": 64,
+            "title": "Member",
+            "type": "string"
+          },
+          "result_key": {
+            "pattern": "^age1[02-9ac-hj-np-z]{58}$",
+            "title": "Result Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "member",
+          "result_key"
+        ],
+        "title": "ResultMember",
+        "type": "object"
+      },
+      "SealedToken": {
+        "additionalProperties": false,
+        "description": "A member's LS Login refresh token, encrypted with age for one node.\n\nOnly that node can open it; the coordinator stores and relays it as it is.",
+        "properties": {
+          "ciphertext": {
+            "description": "The age ciphertext, in its binary form, in base64.",
+            "maxLength": 16384,
+            "title": "Ciphertext",
+            "type": "string"
+          },
+          "enc": {
+            "const": "age-x25519",
+            "title": "Enc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enc",
+          "ciphertext"
+        ],
+        "title": "SealedToken",
+        "type": "object"
+      },
       "Signature": {
         "additionalProperties": false,
-        "description": "The member's signature on job_request",
+        "description": "A member's ES256 signature over a document's RFC 8785 form: job_request, or a\nstudy version or acceptance without its signature field",
         "properties": {
           "alg": {
             "const": "ES256",
@@ -1109,6 +1337,7 @@
         "properties": {
           "certificate": {
             "description": "sha256: and the SHA-256, in lowercase hex, of the node's client certificate in DER.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Certificate",
             "type": "string"
           },
@@ -1269,6 +1498,7 @@
           },
           "encryption_key": {
             "description": "Fingerprint of the node's encryption key, the age recipient on the site list.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Encryption Key",
             "type": "string"
           },
@@ -1289,13 +1519,27 @@
         "additionalProperties": false,
         "description": "One version of a study, signed by its proposer.\n\nEach node approves its digest: the SHA-256 of its RFC 8785 form without signature.",
         "properties": {
+          "ends_at": {
+            "description": "When the study ends. Each node revokes the members' LS Login tokens then and runs nothing after it.",
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
           "goal": {
             "title": "Goal",
             "type": "string"
           },
           "members": {
+            "description": "Members with keys and a login token can run jobs once they accept the version; result-only members just receive results.",
             "items": {
-              "$ref": "#/components/schemas/Member"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Member"
+                },
+                {
+                  "$ref": "#/components/schemas/ResultMember"
+                }
+              ]
             },
             "title": "Members",
             "type": "array"
@@ -1313,6 +1557,7 @@
           "previous_digest": {
             "anyOf": [
               {
+                "pattern": "^sha256:[0-9a-f]{64}$",
                 "type": "string"
               },
               {
@@ -1322,6 +1567,7 @@
             "title": "Previous Digest"
           },
           "proposer": {
+            "description": "A member who can run jobs.",
             "title": "Proposer",
             "type": "string"
           },
@@ -1335,8 +1581,7 @@
             "type": "string"
           },
           "signature": {
-            "title": "Signature",
-            "type": "string"
+            "$ref": "#/components/schemas/Signature"
           },
           "study_id": {
             "title": "Study Id",
@@ -1355,6 +1600,7 @@
           "nodes",
           "output_rules",
           "result_recipients",
+          "ends_at",
           "proposer",
           "signature"
         ],
@@ -1371,6 +1617,7 @@
             "type": "array"
           },
           "digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Digest",
             "type": "string"
           },
@@ -1654,6 +1901,7 @@
           "subject_hash": {
             "anyOf": [
               {
+                "pattern": "^sha256:[0-9a-f]{64}$",
                 "type": "string"
               },
               {
@@ -1804,6 +2052,7 @@
             "type": "array"
           },
           "digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Digest",
             "type": "string"
           },
@@ -2016,6 +2265,72 @@
           }
         },
         "summary": "A study version waiting for this node's approval",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/agent/v1/studies/{study_id}/versions/{version}/acceptances": {
+      "get": {
+        "description": "Only acceptances that name the calling node, and only its own sealed token. The node\nchecks each acceptance's signature with the member's signing key in the study version,\nand the token against its hash, before it opens the token.",
+        "operationId": "list_acceptances_api_agent_v1_studies__study_id__versions__version__acceptances_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NodeAcceptance"
+                  },
+                  "title": "Response List Acceptances Api Agent V1 Studies  Study Id  Versions  Version  Acceptances Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not pending at the calling node, nor approved by it."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "summary": "The members' acceptances of a study version, each with this node's sealed token",
         "tags": [
           "agent"
         ]
@@ -2836,6 +3151,78 @@
           }
         },
         "summary": "Propose a new version of a study; the nodes approve it again",
+        "tags": [
+          "researcher"
+        ]
+      }
+    },
+    "/api/v1/studies/{study_id}/versions/{version}/acceptances": {
+      "post": {
+        "description": "The caller must be the acceptance's member, and a member who can run jobs in that\nversion. Its digest must be the version's, and its nodes ones the version names. The\ncoordinator never opens a sealed token. Sending the same acceptance again changes\nnothing; a later one replaces it at the nodes.",
+        "operationId": "accept_study_version_api_v1_studies__study_id__versions__version__acceptances_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptanceSubmission"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acceptance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "This member already sent an acceptance with the same at and different contents."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "summary": "Accept a study version, with a sealed token for each node the member runs on",
         "tags": [
           "researcher"
         ]

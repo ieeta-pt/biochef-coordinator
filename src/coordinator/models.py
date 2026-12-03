@@ -4,6 +4,8 @@ These are API documents, not database tables.
 """
 
 import base64
+import binascii
+import hashlib
 from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
@@ -17,12 +19,28 @@ from pydantic import (
     model_validator,
 )
 
-Digest = str
+Digest = Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")]
 """A SHA-256 digest: sha256: and 64 lowercase hex digits."""
 
-Fingerprint = str
+Fingerprint = Digest
 """A public key's fingerprint: sha256: and the SHA-256, in lowercase hex, of the key
 exactly as the site list writes it. For an age key, that is its recipient string."""
+
+# Limits on what a member sends, so that the coordinator never stores an unbounded document.
+MAX_ID_CHARS = 64
+"""A member's id or a node's name: short opaque values such as m-02 or biodata-pt."""
+MAX_NODES = 64
+"""Nodes one acceptance names: well above the size of the federation."""
+MAX_LICENSES = 32
+"""REMS licenses the member accepts at one node: a resource and its workflow carry a few."""
+MAX_SEALED_TOKEN_CHARS = 16_384
+"""A sealed token in base64, about 12 KiB: a refresh token and age's header take 1 to 2 KiB."""
+
+MemberId = Annotated[str, StringConstraints(max_length=MAX_ID_CHARS)]
+"""A member's id in the study, an opaque value such as m-02."""
+
+NodeName = Annotated[str, StringConstraints(max_length=MAX_ID_CHARS)]
+"""A node's name, as the site list writes it."""
 
 
 def _says_its_zone(value: str) -> str:
@@ -107,9 +125,9 @@ class KeyRegistration(Signed):
 
 
 class Member(Signed):
-    """A researcher as listed in a study version"""
+    """A member who can run jobs, once they have accepted the study version"""
 
-    member: str = Field(
+    member: MemberId = Field(
         description="The member's id in the study, an opaque value such as m-02. Never "
         "shown as a name."
     )
@@ -117,6 +135,13 @@ class Member(Signed):
     signing_key: SigningKey
     result_key: AgeRecipient
     binding_token: str
+
+
+class ResultMember(Signed):
+    """A member who only receives results: no signing key, no login token, no jobs"""
+
+    member: MemberId
+    result_key: AgeRecipient
 
 
 class StudyNode(Signed):
@@ -137,6 +162,22 @@ class OutputRules(Signed):
     max_bytes: int
 
 
+class Signature(Signed):
+    """A member's ES256 signature over a document's RFC 8785 form: job_request, or a
+    study version or acceptance without its signature field"""
+
+    alg: Literal["ES256"]
+    key: str | None = Field(
+        None,
+        description="Informative only: the node checks the signature with the signing key "
+        "the study version lists for member.",
+    )
+    sig: str = Field(
+        pattern=r"^[A-Za-z0-9_-]{86}$",
+        description="r and s, 32 bytes each, in base64url without padding.",
+    )
+
+
 class StudyVersion(Signed):
     """One version of a study, signed by its proposer.
 
@@ -147,7 +188,10 @@ class StudyVersion(Signed):
     version: int
     previous_digest: Digest | None = None
     goal: str
-    members: list[Member]
+    members: list[Member | ResultMember] = Field(
+        description="Members with keys and a login token can run jobs once they accept the "
+        "version; result-only members just receive results."
+    )
     nodes: list[StudyNode]
     output_rules: OutputRules
     result_recipients: Literal["submitter", "all_members"] = Field(
@@ -155,8 +199,133 @@ class StudyVersion(Signed):
         "member. The nodes approve it with the rest of the version, and each partial is "
         "encrypted for these members' result keys."
     )
-    proposer: str
-    signature: str
+    ends_at: Timestamp = Field(
+        description="When the study ends. Each node revokes the members' LS Login tokens then "
+        "and runs nothing after it."
+    )
+    proposer: str = Field(description="A member who can run jobs.")
+    signature: Signature
+
+    @model_validator(mode="after")
+    def _members_are_unique_and_the_proposer_can_run(self) -> Self:
+        ids = [m.member for m in self.members]
+        if len(set(ids)) != len(ids):
+            raise ValueError("each member is listed once")
+        if not any(isinstance(m, Member) and m.member == self.proposer for m in self.members):
+            raise ValueError("the proposer is a member who can run jobs")
+        return self
+
+
+def _sha256_of_base64(value: str) -> str:
+    try:
+        raw = base64.b64decode(value, validate=True)
+    except binascii.Error:
+        raise ValueError("not base64") from None
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+class SealedToken(Signed):
+    """A member's LS Login refresh token, encrypted with age for one node.
+
+    Only that node can open it; the coordinator stores and relays it as it is.
+    """
+
+    enc: Literal["age-x25519"]
+    ciphertext: str = Field(
+        max_length=MAX_SEALED_TOKEN_CHARS,
+        description="The age ciphertext, in its binary form, in base64.",
+    )
+
+
+class AcceptedLicense(Signed):
+    """A REMS license the member was shown and accepts at one node"""
+
+    id: int = Field(description="The license's id in that node's REMS.")
+    digest: Digest = Field(
+        description="The SHA-256 of the license text the member was shown, so that a "
+        "changed text is never accepted in their name."
+    )
+
+
+NodeLicenses = Annotated[list[AcceptedLicense], Field(max_length=MAX_LICENSES)]
+"""The licenses a member accepts at one node."""
+
+
+class Acceptance(Signed):
+    """A member's acceptance of a study version, signed with their signing key.
+
+    A member runs jobs at a node only once that node has their acceptance and the token it
+    names. A later acceptance by the same member replaces the earlier one, for example
+    after a token was revoked; nodes keep the one with the latest at.
+
+    An acceptance is tied to one version's digest, so a new version means every member who
+    runs jobs accepts again, with new tokens, and each node files new REMS applications. A
+    node revokes the tokens of a version that can no longer run there (replaced, withdrawn
+    or refused) once its decision has left the node. Still open: which changes to a study
+    need the data access committees again.
+
+    Its member, nodes, licenses and tokens have upper limits (MAX_ID_CHARS and the rest), so
+    that the coordinator never stores an unbounded acceptance.
+    """
+
+    study_id: str
+    version: int
+    digest: Digest = Field(description="The study version's digest.")
+    member: MemberId
+    sealed_tokens: dict[NodeName, Digest] = Field(
+        min_length=1,
+        max_length=MAX_NODES,
+        description="Per node, the SHA-256 of the sealed token in its binary form. Only "
+        "nodes the study version names.",
+    )
+    licenses: dict[NodeName, NodeLicenses] = Field(
+        default={},
+        max_length=MAX_NODES,
+        description="Per node, the REMS licenses the member accepts there, as the editor "
+        "showed them. A node accepts in REMS only the licenses named here, so a member is "
+        "never bound by terms they did not see. License ids belong to each node's REMS. "
+        "Where the editor reads the licenses from is still open. Only nodes in "
+        "sealed_tokens.",
+    )
+    at: Timestamp
+    signature: Signature
+
+    @model_validator(mode="after")
+    def _licenses_for_named_nodes_once_each(self) -> Self:
+        if not set(self.licenses) <= set(self.sealed_tokens):
+            raise ValueError("licenses only for nodes the acceptance has a sealed token for")
+        for node, licenses in self.licenses.items():
+            ids = [license.id for license in licenses]
+            if len(set(ids)) != len(ids):
+                raise ValueError(f"each license is named once for {node}")
+        return self
+
+
+def _tokens_match(acceptance: Acceptance, tokens: dict[str, SealedToken]) -> None:
+    for node, token in tokens.items():
+        if acceptance.sealed_tokens.get(node) != _sha256_of_base64(token.ciphertext):
+            raise ValueError(f"the sealed token for {node} is not the one the acceptance names")
+
+
+class AcceptanceSubmission(BaseModel):
+    """POST /studies/{id}/versions/{v}/acceptances: the acceptance and every token it names"""
+
+    acceptance: Acceptance
+    sealed_tokens: dict[NodeName, SealedToken] = Field(max_length=MAX_NODES)
+
+    @model_validator(mode="after")
+    def _one_token_per_node_named(self) -> Self:
+        if set(self.sealed_tokens) != set(self.acceptance.sealed_tokens):
+            raise ValueError("one sealed token for each node the acceptance names")
+        _tokens_match(self.acceptance, self.sealed_tokens)
+        return self
+
+
+class NodeAcceptance(BaseModel):
+    """An acceptance as one node gets it, with only that node's sealed token"""
+
+    acceptance: Acceptance
+    sealed_token: SealedToken
 
 
 class NodeApproval(BaseModel):
@@ -245,26 +414,15 @@ class JobRequest(Signed):
     payload_digest: Digest = Field(description="The SHA-256 of the decrypted payload.")
 
 
-class Signature(Signed):
-    """The member's signature on job_request"""
-
-    alg: Literal["ES256"]
-    key: str | None = Field(
-        None,
-        description="Informative only: the node checks the signature with the signing key "
-        "the study version lists for member.",
-    )
-    sig: str = Field(
-        pattern=r"^[A-Za-z0-9_-]{86}$",
-        description="r and s, 32 bytes each, in base64url without padding.",
-    )
-
-
 class EncryptedPayload(Signed):
     """The task's payload, encrypted for the node with age.
 
-    Decrypted, it is a JSON object: workflow, the workflow to run, whose digest must be
-    workflow_digest, and visas, the member's GA4GH visas as JWTs.
+    Decrypted, it is a JSON object with workflow, the workflow to run, whose digest must be
+    workflow_digest. It has no visas: each node fetches them itself with the member's
+    sealed token (biochef-infra docs/identity.md). Until the payload maps datasets to the
+    workflow's inputs (a follow-up), a provisional convention applies: each input node takes
+    the one dataset file named after it (reads takes reads or reads.fastq). A node refuses
+    anything it cannot match, and never guesses.
     """
 
     enc: Literal["age-x25519"]
@@ -537,6 +695,14 @@ class PendingApproval(BaseModel):
     digest: Digest = Field(description="The study version's digest, or the workflow's.")
 
 
+class NewAcceptance(BaseModel):
+    """An acceptance that names this node, waiting to be fetched"""
+
+    study_id: str
+    version: int
+    member: str
+
+
 class ControlMessage(BaseModel):
     """An instruction for the agent: stop this attempt of a task"""
 
@@ -559,6 +725,10 @@ class PollResponse(BaseModel):
     leases: list[Lease]
     tasks: list[TaskEnvelope]
     pending_approvals: list[PendingApproval]
+    acceptances: list[NewAcceptance] = Field(
+        description="Acceptances that name this node and that it has not fetched yet. The "
+        "agent fetches them with GET /studies/{id}/versions/{v}/acceptances."
+    )
     control: list[ControlMessage]
 
 
