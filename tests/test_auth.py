@@ -1,0 +1,142 @@
+"""The researcher API takes a member's ID token, checked against a fake issuer on localhost."""
+
+import json
+import socket
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from types import SimpleNamespace
+
+import jwt
+import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
+from coordinator.auth import current_member, member_from
+from coordinator.main import app
+
+AUDIENCE = "biochef-editor"
+KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+JWK = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(KEY.public_key())) | {"kid": "k1"}
+
+
+@pytest.fixture(scope="module")
+def issuer():
+    """An issuer that publishes a discovery document and its keys. /liar/ publishes a
+    discovery document that names /oidc/ instead of itself."""
+    server = HTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    url = f"http://127.0.0.1:{server.server_port}"
+
+    class Issuer(BaseHTTPRequestHandler):
+        def do_GET(self):
+            discovery = {"issuer": f"{url}/oidc/", "jwks_uri": f"{url}/oidc/jwks"}
+            body = {
+                "/oidc/.well-known/openid-configuration": discovery,
+                "/liar/.well-known/openid-configuration": discovery,
+                "/oidc/jwks": {"keys": [JWK]},
+            }.get(self.path)
+            self.send_response(200 if body else 404)
+            self.end_headers()
+            self.wfile.write(json.dumps(body or {}).encode())
+
+        def log_message(self, *args):
+            pass
+
+    server.RequestHandlerClass = Issuer
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"{url}/oidc/"
+    server.shutdown()
+
+
+def token(issuer, key=KEY, kid="k1", typ="JWT", **claims):
+    now = int(time.time())
+    body = {"iss": issuer, "sub": "d4e5f6@lifescience-ri.eu", "aud": AUDIENCE, "iat": now}
+    body = {**body, "exp": now + 3600, **claims}
+    body = {name: value for name, value in body.items() if value is not None}
+    return jwt.encode(body, key, algorithm="RS256", headers={"kid": kid, "typ": typ})
+
+
+def refused(issuer, value, issuers=None):
+    with pytest.raises(HTTPException) as failure:
+        member_from(value, issuers or [issuer], AUDIENCE)
+    return failure.value
+
+
+def test_a_valid_id_token_names_the_member_by_issuer_and_sub(issuer):
+    assert member_from(token(issuer), [issuer], AUDIENCE) == f"{issuer}#d4e5f6@lifescience-ri.eu"
+
+
+@pytest.mark.parametrize(
+    "claims, reason",
+    [
+        ({"aud": "someone-else"}, "Audience"),
+        ({"iss": "https://elsewhere.example/"}, "issuer this coordinator trusts"),
+        ({"exp": int(time.time()) - 10}, "expired"),
+        ({"exp": None}, '"exp"'),
+        ({"iat": None}, '"iat"'),
+        ({"azp": "another-client"}, "another client"),
+        ({"key": OTHER_KEY}, "Signature verification failed"),
+        ({"kid": "k9"}, "no key the issuer publishes"),
+        ({"typ": "at+jwt"}, "access token"),
+        ({"scope": "openid ga4gh_passport_v1"}, "access token"),
+    ],
+    ids=[
+        "another audience",
+        "an untrusted issuer",
+        "expired",
+        "no exp",
+        "no iat",
+        "issued to another client",
+        "signed with another key",
+        "a key the issuer does not publish",
+        "an access token by its type",
+        "an access token by its scope",
+    ],
+)
+def test_a_token_that_does_not_check_out_is_refused_with_its_reason(issuer, claims, reason):
+    failure = refused(issuer, token(issuer, **claims))
+    assert failure.status_code == 401 and reason in failure.detail
+    assert failure.headers == {"WWW-Authenticate": "Bearer"}
+
+
+def test_something_that_is_not_a_jwt_is_refused(issuer):
+    assert refused(issuer, "not.a.jwt").status_code == 401
+
+
+def test_an_issuer_whose_discovery_document_names_another_is_not_trusted(issuer):
+    liar = issuer.replace("/oidc/", "/liar/")
+    assert refused(issuer, token(liar), issuers=[liar]).status_code == 503
+
+
+def test_an_issuer_that_cannot_be_reached_is_a_503():
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        gone = f"http://127.0.0.1:{free.getsockname()[1]}/oidc/"
+    assert refused(gone, token(gone)).status_code == 503
+
+
+@pytest.fixture
+def client(issuer, monkeypatch):
+    """The app with the login in place: tests/test_api.py replaces it for its own tests."""
+    monkeypatch.delitem(app.dependency_overrides, current_member, raising=False)
+    settings = SimpleNamespace(oidc_issuers=[issuer], oidc_audience=AUDIENCE)
+    monkeypatch.setattr(app.state, "settings", settings, raising=False)
+    return TestClient(app)
+
+
+def test_a_researcher_call_without_an_id_token_is_a_401_problem(client):
+    response = client.get("/api/v1/sites")
+    assert response.status_code == 401
+    assert response.headers["content-type"] == "application/problem+json"
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_a_researcher_call_with_an_id_token_reaches_the_route(client, issuer):
+    response = client.get("/api/v1/sites", headers={"Authorization": f"Bearer {token(issuer)}"})
+    assert response.status_code == 200, response.text
+
+
+def test_the_agent_api_takes_no_id_token(client):
+    assert client.get("/api/agent/v1/site-list").status_code == 200
