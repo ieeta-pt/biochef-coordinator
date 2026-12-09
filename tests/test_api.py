@@ -11,6 +11,7 @@ import rfc8785
 from fastapi.testclient import TestClient
 
 from coordinator import agent, researcher
+from coordinator.auth import current_member
 from coordinator.main import app
 from tests.documents import (
     MEMBER_KEYS,
@@ -23,6 +24,8 @@ from tests.documents import (
 
 # Without `with`, the lifespan never runs, so no database is needed.
 client = TestClient(app)
+# These tests are about the routes, not the login: every researcher call is one member.
+app.dependency_overrides[current_member] = lambda: "https://login.example/#m-02"
 
 
 def dump(model):

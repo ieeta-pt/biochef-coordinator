@@ -6,11 +6,11 @@ Every operation answers with fixed example data. Nothing is checked or stored ye
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from typing import Annotated
 
 from fastapi import APIRouter, Depends
 from fastapi.sse import EventSourceResponse
 
+from coordinator.auth import UNAUTHENTICATED, CurrentMember, current_member
 from coordinator.models import (
     Acceptance,
     AcceptanceSubmission,
@@ -32,16 +32,12 @@ from coordinator.models import (
 )
 from coordinator.problems import INVALID_REQUEST, Problem
 
-router = APIRouter(prefix="/api/v1", tags=["researcher"], responses=INVALID_REQUEST)
-
-
-def current_member() -> str:
-    """The member making the call. Fixed for now; it will come from the LS Login token,
-    and from Keycloak's once Keycloak brokers the login."""
-    return "m-02"
-
-
-CurrentMember = Annotated[str, Depends(current_member)]
+router = APIRouter(
+    prefix="/api/v1",
+    tags=["researcher"],
+    responses=INVALID_REQUEST | UNAUTHENTICATED,
+    dependencies=[Depends(current_member)],
+)
 
 
 NODES = ["biodata-pt", "ifb-fr", "nottingham"]

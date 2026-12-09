@@ -1,0 +1,111 @@
+"""Who calls the researcher API: the member, by the ID token their identity provider signed.
+
+The editor logs the member in (LS Login by default) and sends the ID token with every call.
+The coordinator checks it against the issuer's published keys and names the member by issuer
+and sub together, because a sub is unique only within one issuer.
+"""
+
+import json
+import urllib.request
+from functools import lru_cache
+from typing import Annotated
+
+import jwt
+from fastapi import Depends, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from coordinator.problems import Problem
+
+# Asymmetric only, named rather than read from the token's header, and the same list the
+# agent uses (passports.py): with HMAC, the published key would also be a signing key.
+ALGORITHMS = ["RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512"]
+TIMEOUT_S = 10
+ACCESS_TOKEN_TYPES = {"at+jwt", "application/at+jwt"}
+
+bearer = HTTPBearer(
+    auto_error=False,
+    scheme_name="IdToken",
+    description="The member's ID token from their identity provider, LS Login by default. "
+    "Never an access token: those reach a node only sealed to it, inside a job request.",
+)
+
+UNAUTHENTICATED = {401: {"model": Problem, "description": "No valid ID token."}}
+
+
+class Unauthenticated(HTTPException):
+    def __init__(self, detail: str) -> None:
+        super().__init__(401, detail, headers={"WWW-Authenticate": "Bearer"})
+
+
+class ProviderUnreachable(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(503, "The identity provider cannot be reached.")
+
+
+@lru_cache
+def _keys(issuer: str) -> jwt.PyJWKClient:
+    """The issuer's signing keys, found through its discovery document."""
+    url = issuer.rstrip("/") + "/.well-known/openid-configuration"
+    with urllib.request.urlopen(url, timeout=TIMEOUT_S) as response:
+        discovery = json.load(response)
+    # OpenID Connect Discovery 1.0, section 4.3: otherwise anyone serving a document at
+    # that address could vouch for another issuer.
+    if discovery.get("issuer") != issuer:
+        raise ValueError(f"the discovery document at {url} names another issuer")
+    return jwt.PyJWKClient(discovery["jwks_uri"], timeout=TIMEOUT_S)
+
+
+def member_from(token: str, issuers: list[str], audience: str) -> str:
+    """The member an ID token names, as issuer#sub, once it checks out."""
+    try:
+        header = jwt.get_unverified_header(token)
+        unverified = jwt.decode(token, options={"verify_signature": False})
+    except jwt.InvalidTokenError:
+        raise Unauthenticated("Not a JWT.") from None
+    if str(header.get("typ", "")).lower() in ACCESS_TOKEN_TYPES or "scope" in unverified:
+        raise Unauthenticated("An access token, not an ID token.")
+    issuer = unverified.get("iss")
+    if issuer not in issuers:
+        raise Unauthenticated("Not from an issuer this coordinator trusts.")
+
+    try:
+        keys = _keys(issuer)
+    except (OSError, ValueError, KeyError):
+        raise ProviderUnreachable() from None
+    try:
+        key = keys.get_signing_key_from_jwt(token).key
+    except jwt.PyJWKClientConnectionError:
+        raise ProviderUnreachable() from None
+    except (jwt.PyJWKClientError, jwt.InvalidTokenError):
+        raise Unauthenticated("Signed with no key the issuer publishes.") from None
+    try:
+        claims = jwt.decode(
+            token,
+            key,
+            algorithms=ALGORITHMS,
+            audience=audience,
+            issuer=issuer,
+            options={"require": ["iss", "sub", "aud", "exp", "iat"]},
+        )
+    except jwt.InvalidTokenError as failure:
+        raise Unauthenticated(f"{failure}.") from None
+    # OpenID Connect Core 1.0, section 3.1.3.7: azp, when present, is the client the token
+    # was issued to.
+    if claims.get("azp", audience) != audience:
+        raise Unauthenticated("Issued to another client.")
+    return f"{issuer}#{claims['sub']}"
+
+
+def current_member(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+) -> str:
+    """The member making the call. A plain def, so FastAPI runs it in a thread: fetching
+    the issuer's keys blocks."""
+    if credentials is None:
+        raise Unauthenticated("No ID token.")
+    settings = request.app.state.settings
+    return member_from(credentials.credentials, settings.oidc_issuers, settings.oidc_audience)
+
+
+CurrentMember = Annotated[str, Depends(current_member)]
