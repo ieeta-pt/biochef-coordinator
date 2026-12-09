@@ -801,7 +801,9 @@ RefusalReason = Literal[
     "replay",
     "cannot_decrypt",
     "hash_mismatch",
+    "token_invalid",
     "visa_missing",
+    "access_revoked",
     "dataset_not_bound",
 ]
 """Why an agent refuses a task: the first of its checks that failed, in the order it runs
@@ -825,7 +827,13 @@ class RequestRefusal(NodeDecision):
     subject_type: Literal["request"]
     action: Literal["refuse"]
     subject_hash: None = Field(description="Always null: a request has no digest here.")
-    reason: RefusalReason
+    reason: RefusalReason = Field(
+        description="The first check that failed. Check 10 tells three cases apart, because "
+        "each asks something different of the member: token_invalid, the request's token "
+        "could not be used (missing, expired while the request waited, not theirs, or refused "
+        "by LS Login), so the member sends the request again; visa_missing, access not "
+        "approved yet; access_revoked, access approved and then revoked."
+    )
 
 
 class TaskRefusal(Signed):

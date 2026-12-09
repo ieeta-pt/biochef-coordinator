@@ -1102,6 +1102,7 @@
             "type": "string"
           },
           "reason": {
+            "description": "The first check that failed. Check 10 tells three cases apart, because each asks something different of the member: token_invalid, the request's token could not be used (missing, expired while the request waited, not theirs, or refused by LS Login), so the member sends the request again; visa_missing, access not approved yet; access_revoked, access approved and then revoked.",
             "enum": [
               "bad_signature",
               "wrong_node",
@@ -1112,7 +1113,9 @@
               "replay",
               "cannot_decrypt",
               "hash_mismatch",
+              "token_invalid",
               "visa_missing",
+              "access_revoked",
               "dataset_not_bound"
             ],
             "title": "Reason",
