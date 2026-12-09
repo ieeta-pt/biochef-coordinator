@@ -17,8 +17,6 @@ from coordinator.models import (
     AddWorkflow,
     JobState,
     JobSubmission,
-    KeyRegistration,
-    Member,
     NodeApproval,
     Partial,
     SiteStatus,
@@ -140,15 +138,6 @@ async def list_sites() -> list[SiteStatus]:
         SiteStatus(node="ifb-fr", status="degraded", last_poll_at=SUBMITTED_AT, queue_length=2),
         SiteStatus(node="nottingham", status="offline", last_poll_at=APPROVED_AT, queue_length=1),
     ]
-
-
-@router.put(
-    "/me/keys",
-    summary="Register the caller's signing key and result key",
-    response_model_exclude_unset=True,
-)
-async def register_keys(keys: KeyRegistration, member: CurrentMember) -> Member:
-    return Member(member=member, ls_aai_id="d4e5f6...@lifescience-ri.eu", **keys.model_dump())
 
 
 @router.post("/studies", status_code=201, summary="Propose a study")

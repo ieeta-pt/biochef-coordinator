@@ -13,7 +13,7 @@ from coordinator.models import (
     AcceptanceSubmission,
     Approval,
     JobSubmission,
-    KeyRegistration,
+    Member,
     Partial,
     ResultMember,
     Statement,
@@ -40,7 +40,12 @@ def dump(model):
 
 
 def keys(**changes):
-    return {**MEMBER_KEYS, "binding_token": "eyJhbGciOiJSUzI1NiIs..."} | changes
+    return {
+        "member": "m-02",
+        "ls_aai_id": "d4e5f6...@lifescience-ri.eu",
+        **MEMBER_KEYS,
+        "binding_token": "eyJhbGciOiJSUzI1NiIs...",
+    } | changes
 
 
 def signing_key(**changes):
@@ -52,7 +57,7 @@ def signing_key(**changes):
 
 def test_the_identity_test_vector_is_accepted_and_kept_as_sent():
     body = keys()
-    assert dump(KeyRegistration.model_validate(body)) == body
+    assert dump(Member.model_validate(body)) == body
 
 
 def test_a_coordinate_whose_last_bits_are_set_is_refused():
@@ -60,18 +65,18 @@ def test_a_coordinate_whose_last_bits_are_set_is_refused():
     x = MEMBER_KEYS["signing_key"]["x"]
     assert x.endswith("s")
     with pytest.raises(ValidationError, match="canonical"):
-        KeyRegistration.model_validate(keys(signing_key=signing_key(x=x[:-1] + "t")))
+        Member.model_validate(keys(signing_key=signing_key(x=x[:-1] + "t")))
 
 
 @pytest.mark.parametrize("field", ["kid", "alg", "use"])
 def test_a_signing_key_with_more_than_kty_crv_x_and_y_is_refused(field):
     with pytest.raises(ValidationError, match="Extra inputs"):
-        KeyRegistration.model_validate(keys(signing_key=signing_key(**{field: "x"})))
+        Member.model_validate(keys(signing_key=signing_key(**{field: "x"})))
 
 
 def test_a_result_key_in_uppercase_is_refused():
     with pytest.raises(ValidationError):
-        KeyRegistration.model_validate(keys(result_key=MEMBER_KEYS["result_key"].upper()))
+        Member.model_validate(keys(result_key=MEMBER_KEYS["result_key"].upper()))
 
 
 # Node decisions: the coordinator passes them on, so it must keep them as signed.

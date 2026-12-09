@@ -107,25 +107,13 @@ class SigningKey(Signed):
     y: Coordinate
 
 
-class KeyRegistration(Signed):
-    """PUT /me/keys.
+class Member(Signed):
+    """A member who can run jobs, once they have accepted the study version.
 
     The nonce of binding_token is the hash of these keys exactly as sent (biochef-infra
     docs/identity.md), so keys in any other form are refused, never normalised: a
     normalised key would hash to something the member never signed in for.
     """
-
-    signing_key: SigningKey
-    result_key: AgeRecipient = Field(
-        description="The age public key that partials are encrypted for."
-    )
-    binding_token: str = Field(
-        description="LS Login ID token whose nonce is the hash of both keys."
-    )
-
-
-class Member(Signed):
-    """A member who can run jobs, once they have accepted the study version"""
 
     member: MemberId = Field(
         description="The member's id in the study, an opaque value such as m-02. Never "
@@ -133,8 +121,12 @@ class Member(Signed):
     )
     ls_aai_id: str
     signing_key: SigningKey
-    result_key: AgeRecipient
-    binding_token: str
+    result_key: AgeRecipient = Field(
+        description="The age public key that partials are encrypted for."
+    )
+    binding_token: str = Field(
+        description="LS Login ID token whose nonce is the hash of both keys."
+    )
 
 
 class ResultMember(Signed):
