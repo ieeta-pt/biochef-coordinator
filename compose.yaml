@@ -25,6 +25,8 @@ services:
     build: .
     environment:
       COORDINATOR_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      COORDINATOR_OIDC_ISSUERS: ${COORDINATOR_OIDC_ISSUERS:?copy example.env to .env}
+      COORDINATOR_OIDC_AUDIENCE: ${COORDINATOR_OIDC_AUDIENCE:?copy example.env to .env}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
