@@ -15,6 +15,7 @@ from coordinator.models import (
     Acceptance,
     Approval,
     ControlMessage,
+    Digest,
     Lease,
     NewAcceptance,
     NodeAcceptance,
@@ -44,6 +45,7 @@ def current_node() -> str:
 CurrentNode = Annotated[str, Depends(current_node)]
 
 
+STUDY_ID = "sha256:5d1f" + "0" * 60
 STUDY_DIGEST = "sha256:9f2c" + "0" * 60
 WORKFLOW_DIGEST = "sha256:41ab" + "0" * 60
 # The agent's default interval (BIOCHEF_COORDINATOR_POLL_SECONDS).
@@ -121,7 +123,7 @@ NOT_FOR_THIS_NODE = {
 }
 
 
-def study_version(study_id: str, version: int) -> StudyVersion:
+def study_version(study_id: Digest, version: int) -> StudyVersion:
     def member(member: str, ls_aai_id: str) -> dict:
         return {
             "member": member,
@@ -181,7 +183,7 @@ SEALED_TOKEN_DIGEST = (
 )
 
 
-def acceptance(study_id: str, version: int, member: str, node: str) -> Acceptance:
+def acceptance(study_id: Digest, version: int, member: str, node: str) -> Acceptance:
     return Acceptance.model_validate(
         {
             "study_id": study_id,
@@ -203,7 +205,7 @@ def task_for(node: str, now: datetime) -> TaskEnvelope:
             "lease_id": "ls_41c2...",
             "job_request": {
                 "request_id": "rq_5b8e...",
-                "study_id": "st-01",
+                "study_id": STUDY_ID,
                 "study_version": 3,
                 "study_digest": STUDY_DIGEST,
                 "workflow_digest": WORKFLOW_DIGEST,
@@ -262,11 +264,11 @@ async def poll(body: PollRequest, node: CurrentNode) -> PollResponse:
         tasks=[task_for(node, now)] if capacity.accepting and capacity.slots_free > 0 else [],
         pending_approvals=[
             PendingApproval(
-                kind="study", study_id="st-01", version=4, digest="sha256:e07b" + "0" * 60
+                kind="study", study_id=STUDY_ID, version=4, digest="sha256:e07b" + "0" * 60
             ),
-            PendingApproval(kind="workflow", study_id="st-01", version=3, digest=WORKFLOW_DIGEST),
+            PendingApproval(kind="workflow", study_id=STUDY_ID, version=3, digest=WORKFLOW_DIGEST),
         ],
-        acceptances=[NewAcceptance(study_id="st-01", version=3, member="m-02")],
+        acceptances=[NewAcceptance(study_id=STUDY_ID, version=3, member="m-02")],
         control=[ControlMessage(type="cancel", task_id="tk_6ff0...", attempt=1)],
     )
 
@@ -277,7 +279,7 @@ async def poll(body: PollRequest, node: CurrentNode) -> PollResponse:
     responses=NOT_FOR_THIS_NODE,
     response_model_exclude_unset=True,
 )
-async def get_study_version(study_id: str, version: int, node: CurrentNode) -> StudyVersion:
+async def get_study_version(study_id: Digest, version: int, node: CurrentNode) -> StudyVersion:
     """Only for the nodes the version names."""
     return study_version(study_id, version)
 
@@ -288,7 +290,9 @@ async def get_study_version(study_id: str, version: int, node: CurrentNode) -> S
     responses=NOT_FOR_THIS_NODE,
     response_model_exclude_unset=True,
 )
-async def list_acceptances(study_id: str, version: int, node: CurrentNode) -> list[NodeAcceptance]:
+async def list_acceptances(
+    study_id: Digest, version: int, node: CurrentNode
+) -> list[NodeAcceptance]:
     """Only acceptances that name the calling node, and only its own sealed token. The node
     checks each acceptance's signature with the member's signing key in the study version,
     and the token against its hash, before it opens the token."""

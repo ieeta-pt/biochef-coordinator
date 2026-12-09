@@ -7,6 +7,7 @@ import base64
 import hashlib
 
 DIGEST = "sha256:" + "a" * 64
+STUDY_ID = "sha256:" + "b" * 64
 SIGNATURE = "A" * 86
 """Any 64 bytes in base64url: nothing here checks signatures yet."""
 
@@ -64,7 +65,7 @@ def statement(decision="released", **predicate):
             "request_id": "rq_1",
             "task_id": "tk_1",
             "attempt": 1,
-            "study_id": "st-01",
+            "study_id": STUDY_ID,
             "study_version": 3,
             "study_digest": DIGEST,
             "workflow_digest": DIGEST,
@@ -82,7 +83,7 @@ def task(node, **job_request):
     return {
         "job_request": {
             "request_id": "rq_1",
-            "study_id": "st-01",
+            "study_id": STUDY_ID,
             "study_version": 3,
             "study_digest": DIGEST,
             "workflow_digest": DIGEST,
@@ -105,7 +106,7 @@ SEALED_DIGEST = "sha256:" + hashlib.sha256(base64.b64decode(SEALED)).hexdigest()
 def acceptance(**changes):
     """A member's signed acceptance of study version 3, naming one sealed token."""
     return {
-        "study_id": "st-01",
+        "study_id": STUDY_ID,
         "version": 3,
         "digest": DIGEST,
         "member": "m-02",
