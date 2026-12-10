@@ -13,7 +13,6 @@ from fastapi.testclient import TestClient
 from coordinator import agent, researcher
 from coordinator.main import app
 from tests.documents import (
-    MEMBER_KEYS,
     SIGNATURE,
     acceptance_submission,
     node_decision,
@@ -58,7 +57,6 @@ UPLOAD = {"content": CIPHERTEXT, "headers": {"Content-Digest": f"sha-256=:{CIPHE
 R, A, T = "/api/v1", "/api/agent/v1", "/api/agent/v1/tasks/{task_id}/attempts/{attempt}"
 CALLS = [
     ("GET", f"{R}/sites", {}, 200),
-    ("PUT", f"{R}/me/keys", {"json": {**MEMBER_KEYS, "binding_token": "eyJ..."}}, 200),
     ("POST", f"{R}/studies", {"json": STUDY}, 201),
     ("POST", f"{R}/studies/{{study_id}}/versions", {"json": STUDY}, 201),
     (
@@ -203,8 +201,9 @@ def test_an_upload_says_its_content_digest():
 
 
 def test_an_invalid_request_is_a_problem_that_does_not_echo_its_input():
-    body = {**MEMBER_KEYS, "binding_token": "eyJ-do-not-echo-me", "extra": "eyJ-nor-me"}
-    response = client.put(f"{R}/me/keys", json=body)
+    token = {"enc": "age-x25519", "ciphertext": "eyJ-do-not-echo-me"}
+    body = {"request_id": "rq_1", "tasks": [{"sealed_token": token, "extra": "eyJ-nor-me"}]}
+    response = client.post(f"{R}/studies/st-01/jobs", json=body)
     assert response.status_code == 422
     assert response.headers["content-type"] == "application/problem+json"
     assert "do-not-echo-me" not in response.text and "nor-me" not in response.text

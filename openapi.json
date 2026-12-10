@@ -495,33 +495,6 @@
         "title": "JobSubmission",
         "type": "object"
       },
-      "KeyRegistration": {
-        "additionalProperties": false,
-        "description": "PUT /me/keys.\n\nThe nonce of binding_token is the hash of these keys exactly as sent (biochef-infra\ndocs/identity.md), so keys in any other form are refused, never normalised: a\nnormalised key would hash to something the member never signed in for.",
-        "properties": {
-          "binding_token": {
-            "description": "LS Login ID token whose nonce is the hash of both keys.",
-            "title": "Binding Token",
-            "type": "string"
-          },
-          "result_key": {
-            "description": "The age public key that partials are encrypted for.",
-            "pattern": "^age1[02-9ac-hj-np-z]{58}$",
-            "title": "Result Key",
-            "type": "string"
-          },
-          "signing_key": {
-            "$ref": "#/components/schemas/SigningKey"
-          }
-        },
-        "required": [
-          "signing_key",
-          "result_key",
-          "binding_token"
-        ],
-        "title": "KeyRegistration",
-        "type": "object"
-      },
       "Lease": {
         "description": "An attempt's hold on its task. An attempt has one lease at a time, so the routes\nunder /tasks/{task_id}/attempts/{attempt} name it by task and attempt.",
         "properties": {
@@ -550,9 +523,10 @@
       },
       "Member": {
         "additionalProperties": false,
-        "description": "A member who can run jobs, once they have accepted the study version",
+        "description": "A member who can run jobs, once they have accepted the study version.\n\nThe nonce of binding_token is the hash of these keys exactly as sent (biochef-infra\ndocs/identity.md), so keys in any other form are refused, never normalised: a\nnormalised key would hash to something the member never signed in for.",
         "properties": {
           "binding_token": {
+            "description": "LS Login ID token whose nonce is the hash of both keys.",
             "title": "Binding Token",
             "type": "string"
           },
@@ -567,6 +541,7 @@
             "type": "string"
           },
           "result_key": {
+            "description": "The age public key that partials are encrypted for.",
             "pattern": "^age1[02-9ac-hj-np-z]{58}$",
             "title": "Result Key",
             "type": "string"
@@ -2866,47 +2841,6 @@
           }
         },
         "summary": "The encrypted partials, for the study's result recipients",
-        "tags": [
-          "researcher"
-        ]
-      }
-    },
-    "/api/v1/me/keys": {
-      "put": {
-        "operationId": "register_keys_api_v1_me_keys_put",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/KeyRegistration"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Member"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The request is not valid."
-          }
-        },
-        "summary": "Register the caller's signing key and result key",
         "tags": [
           "researcher"
         ]
