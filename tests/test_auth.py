@@ -95,7 +95,8 @@ def test_a_valid_id_token_names_the_member_by_issuer_and_sub(issuer):
     [
         ({"aud": "someone-else"}, "Audience"),
         ({"iss": "https://elsewhere.example/"}, "issuer this coordinator trusts"),
-        ({"exp": int(time.time()) - 10}, "expired"),
+        ({"exp": int(time.time()) - 60}, "expired"),
+        ({"iat": int(time.time()) + 60}, "not yet valid"),
         ({"exp": None}, '"exp"'),
         ({"iat": None}, '"iat"'),
         ({"sub": None}, '"sub"'),
@@ -109,6 +110,7 @@ def test_a_valid_id_token_names_the_member_by_issuer_and_sub(issuer):
         "another audience",
         "an untrusted issuer",
         "expired",
+        "issued in the future",
         "no exp",
         "no iat",
         "no sub",
@@ -123,6 +125,15 @@ def test_a_token_that_does_not_check_out_is_refused_with_its_reason(issuer, clai
     failure = refused(issuer, token(issuer, **claims))
     assert failure.status_code == 401 and reason in failure.detail
     assert failure.headers == {"WWW-Authenticate": "Bearer"}
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [{"iat": int(time.time()) + 10}, {"exp": int(time.time()) - 10}],
+    ids=["issued just ahead of this clock", "expired just now"],
+)
+def test_a_clock_a_few_seconds_off_the_providers_is_tolerated(issuer, claims):
+    member_from(token(issuer, **claims), [issuer], AUDIENCE)
 
 
 def test_something_that_is_not_a_jwt_is_refused(issuer):

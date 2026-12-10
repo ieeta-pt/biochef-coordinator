@@ -22,6 +22,9 @@ from coordinator.problems import Problem
 # agent uses (passports.py): with HMAC, the published key would also be a signing key.
 ALGORITHMS = ["RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512"]
 TIMEOUT_S = 10
+# The agent's leeway (passports.LEEWAY_SECONDS): a clock a few seconds off the provider's
+# still takes a token it has just issued.
+LEEWAY_S = 30
 ACCESS_TOKEN_TYPES = {"at+jwt", "application/at+jwt"}
 # What urllib and PyJWT raise when the provider is down or serves something unusable.
 UNREACHABLE = (OSError, ValueError, http.client.HTTPException)
@@ -107,6 +110,7 @@ def member_from(token: str, issuers: list[str], audience: str) -> str:
             algorithms=ALGORITHMS,
             audience=audience,
             issuer=issuer,
+            leeway=LEEWAY_S,
             options={"require": ["iss", "sub", "aud", "exp", "iat"]},
         )
     except jwt.PyJWTError as failure:
