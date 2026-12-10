@@ -176,7 +176,9 @@ class StudyVersion(Signed):
     Each node approves its digest: the SHA-256 of its RFC 8785 form without signature.
     """
 
-    study_id: str
+    study_id: Digest = Field(
+        description="The study's id: a SHA-256 digest of its content, the same in every version."
+    )
     version: int
     previous_digest: Digest | None = None
     goal: str
@@ -260,7 +262,7 @@ class Acceptance(Signed):
     that the coordinator never stores an unbounded acceptance.
     """
 
-    study_id: str
+    study_id: Digest
     version: int
     digest: Digest = Field(description="The study version's digest.")
     member: MemberId
@@ -343,7 +345,7 @@ class StudyVersionStatus(BaseModel):
 class Study(BaseModel):
     """GET /studies/{id}: the versions and each node's approval"""
 
-    study_id: str
+    study_id: Digest
     versions: list[StudyVersionStatus]
 
 
@@ -395,7 +397,7 @@ class JobRequest(Signed):
     """What the member signs, once per node, with ES256 over its RFC 8785 form"""
 
     request_id: str
-    study_id: str
+    study_id: Digest
     study_version: int
     study_digest: Digest
     workflow_digest: Digest
@@ -471,7 +473,7 @@ class JobState(BaseModel):
 
     job_id: str
     request_id: str
-    study_id: str
+    study_id: Digest
     study_version: int
     workflow_digest: Digest
     submitted_by: str
@@ -489,7 +491,7 @@ class PartialPredicate(Signed):
     request_id: str
     task_id: str
     attempt: int
-    study_id: str
+    study_id: Digest
     study_version: int
     study_digest: Digest
     workflow_digest: Digest
@@ -678,7 +680,7 @@ class PendingApproval(BaseModel):
     """
 
     kind: Literal["study", "workflow"]
-    study_id: str
+    study_id: Digest
     version: int = Field(description="The study version.")
     digest: Digest = Field(description="The study version's digest, or the workflow's.")
 
@@ -686,7 +688,7 @@ class PendingApproval(BaseModel):
 class NewAcceptance(BaseModel):
     """An acceptance that names this node, waiting to be fetched"""
 
-    study_id: str
+    study_id: Digest
     version: int
     member: str
 

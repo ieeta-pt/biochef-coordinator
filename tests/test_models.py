@@ -27,6 +27,7 @@ from tests.documents import (
     SEALED,
     SEALED_DIGEST,
     SIGNATURE,
+    STUDY_ID,
     acceptance_submission,
     node_decision,
     request_refusal,
@@ -270,7 +271,7 @@ def test_a_job_whose_tasks_disagree_is_refused(tasks, message):
 
 
 def study(**changes):
-    return dump(study_version("st-01", 3)) | changes
+    return dump(study_version(STUDY_ID, 3)) | changes
 
 
 def test_a_study_version_with_a_result_only_member_comes_back_as_signed():

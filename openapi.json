@@ -56,6 +56,7 @@
             "$ref": "#/components/schemas/Signature"
           },
           "study_id": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Id",
             "type": "string"
           },
@@ -379,6 +380,7 @@
             "type": "string"
           },
           "study_id": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Id",
             "type": "string"
           },
@@ -429,6 +431,7 @@
             "type": "string"
           },
           "study_id": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Id",
             "type": "string"
           },
@@ -568,6 +571,7 @@
             "type": "string"
           },
           "study_id": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Id",
             "type": "string"
           },
@@ -806,6 +810,7 @@
             "type": "string"
           },
           "study_id": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Id",
             "type": "string"
           },
@@ -855,6 +860,7 @@
             "type": "string"
           },
           "study_id": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Id",
             "type": "string"
           },
@@ -1421,6 +1427,7 @@
         "description": "GET /studies/{id}: the versions and each node's approval",
         "properties": {
           "study_id": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Id",
             "type": "string"
           },
@@ -1537,6 +1544,8 @@
             "$ref": "#/components/schemas/Signature"
           },
           "study_id": {
+            "description": "The study's id: a SHA-256 digest of its content, the same in every version.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Id",
             "type": "string"
           },
@@ -2171,6 +2180,7 @@
             "name": "study_id",
             "required": true,
             "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Study Id",
               "type": "string"
             }
@@ -2233,6 +2243,7 @@
             "name": "study_id",
             "required": true,
             "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Study Id",
               "type": "string"
             }
@@ -2931,6 +2942,7 @@
             "name": "study_id",
             "required": true,
             "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Study Id",
               "type": "string"
             }
@@ -2973,6 +2985,7 @@
             "name": "study_id",
             "required": true,
             "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Study Id",
               "type": "string"
             }
@@ -3025,6 +3038,7 @@
             "name": "study_id",
             "required": true,
             "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Study Id",
               "type": "string"
             }
@@ -3078,6 +3092,7 @@
             "name": "study_id",
             "required": true,
             "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Study Id",
               "type": "string"
             }
@@ -3149,6 +3164,7 @@
             "name": "study_id",
             "required": true,
             "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Study Id",
               "type": "string"
             }
@@ -3193,6 +3209,7 @@
             "name": "study_id",
             "required": true,
             "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Study Id",
               "type": "string"
             }
@@ -3245,6 +3262,7 @@
             "name": "study_id",
             "required": true,
             "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Study Id",
               "type": "string"
             }
