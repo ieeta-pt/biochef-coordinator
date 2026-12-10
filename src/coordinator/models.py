@@ -230,6 +230,7 @@ class SealedToken(Signed):
 
     enc: Literal["age-x25519"]
     ciphertext: str = Field(
+        min_length=1,
         max_length=MAX_SEALED_TOKEN_CHARS,
         description="The age ciphertext, in its binary form, in base64.",
     )
