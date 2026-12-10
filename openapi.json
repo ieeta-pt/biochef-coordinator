@@ -2036,6 +2036,13 @@
         "title": "WorkflowStatus",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "IdToken": {
+        "description": "The member's ID token from their identity provider, LS Login by default, from the editor's login: its nonce is biochef.login. and 43 base64url characters. Never an access token: those reach a node only sealed to it, inside a job request.",
+        "scheme": "bearer",
+        "type": "http"
+      }
     }
   },
   "info": {
@@ -2687,6 +2694,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No valid ID token."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2696,8 +2713,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
+        "security": [
+          {
+            "IdToken": []
+          }
+        ],
         "summary": "The job's state and each task's state",
         "tags": [
           "researcher"
@@ -2729,6 +2761,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No valid ID token."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2738,8 +2780,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
+        "security": [
+          {
+            "IdToken": []
+          }
+        ],
         "summary": "Cancel the job; running tasks stop on their next poll",
         "tags": [
           "researcher"
@@ -2793,6 +2850,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No valid ID token."
+          },
           "422": {
             "content": {
               "text/event-stream": {
@@ -2802,8 +2869,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
+        "security": [
+          {
+            "IdToken": []
+          }
+        ],
         "summary": "Live progress of the job, as server-sent events",
         "tags": [
           "researcher"
@@ -2840,6 +2922,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No valid ID token."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2849,8 +2941,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
+        "security": [
+          {
+            "IdToken": []
+          }
+        ],
         "summary": "The encrypted partials, for the study's result recipients",
         "tags": [
           "researcher"
@@ -2875,6 +2982,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No valid ID token."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2884,8 +3001,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
+        "security": [
+          {
+            "IdToken": []
+          }
+        ],
         "summary": "Each node's status",
         "tags": [
           "researcher"
@@ -2916,6 +3048,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No valid ID token."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2925,8 +3067,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
+        "security": [
+          {
+            "IdToken": []
+          }
+        ],
         "summary": "Propose a study",
         "tags": [
           "researcher"
@@ -2959,6 +3116,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No valid ID token."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2968,8 +3135,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
+        "security": [
+          {
+            "IdToken": []
+          }
+        ],
         "summary": "A study's versions and each node's approval",
         "tags": [
           "researcher"
@@ -3012,6 +3194,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No valid ID token."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3021,8 +3213,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
+        "security": [
+          {
+            "IdToken": []
+          }
+        ],
         "summary": "Submit a job",
         "tags": [
           "researcher"
@@ -3065,6 +3272,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No valid ID token."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3074,8 +3291,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
+        "security": [
+          {
+            "IdToken": []
+          }
+        ],
         "summary": "Propose a new version of a study; the nodes approve it again",
         "tags": [
           "researcher"
@@ -3128,6 +3360,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No valid ID token."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -3147,8 +3389,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
+        "security": [
+          {
+            "IdToken": []
+          }
+        ],
         "summary": "Accept a study version, with a sealed token for each node the member runs on",
         "tags": [
           "researcher"
@@ -3185,6 +3442,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No valid ID token."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3194,8 +3461,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
+        "security": [
+          {
+            "IdToken": []
+          }
+        ],
         "summary": "A study's workflows and their approvals",
         "tags": [
           "researcher"
@@ -3236,6 +3518,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No valid ID token."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3245,8 +3537,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
+        "security": [
+          {
+            "IdToken": []
+          }
+        ],
         "summary": "Add a workflow to an approved study version",
         "tags": [
           "researcher"
@@ -3288,6 +3595,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No valid ID token."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3297,8 +3614,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
+        "security": [
+          {
+            "IdToken": []
+          }
+        ],
         "summary": "Withdraw a workflow from new jobs",
         "tags": [
           "researcher"
