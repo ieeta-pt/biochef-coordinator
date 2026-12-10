@@ -120,10 +120,12 @@ def member_from(token: str, issuers: list[str], audience: str) -> str:
         )
     except jwt.PyJWTError as failure:
         raise Unauthenticated(f"{failure}.") from None
-    # OpenID Connect Core 1.0, section 3.1.3.7: azp, when present, is the client the token
-    # was issued to.
-    if claims.get("azp", audience) != audience:
-        raise Unauthenticated("Issued to another client.")
+    # OpenID Connect Core 1.0, section 3.1.3.7, steps 4 and 5: azp is the client the token
+    # was issued to, and a token for several audiences must name it (as the agent's
+    # _check_party).
+    several = isinstance(claims["aud"], list) and len(claims["aud"]) > 1
+    if ("azp" in claims or several) and claims.get("azp") != audience:
+        raise Unauthenticated("Not issued to the editor: no azp, or another client.")
     nonce = claims.get("nonce")
     if not isinstance(nonce, str) or not LOGIN_NONCE.fullmatch(nonce):
         raise Unauthenticated("Not from the editor's login: no login nonce.")

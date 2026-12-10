@@ -103,6 +103,7 @@ def test_a_valid_id_token_names_the_member_by_issuer_and_sub(issuer):
         ({"iat": None}, '"iat"'),
         ({"sub": None}, '"sub"'),
         ({"azp": "another-client"}, "another client"),
+        ({"aud": [AUDIENCE, "another-client"]}, "no azp"),
         ({"key": OTHER_KEY}, "Signature verification failed"),
         ({"kid": "k9"}, "no key the issuer publishes"),
         ({"typ": "at+jwt"}, "access token"),
@@ -120,6 +121,7 @@ def test_a_valid_id_token_names_the_member_by_issuer_and_sub(issuer):
         "no iat",
         "no sub",
         "issued to another client",
+        "several audiences and no azp",
         "signed with another key",
         "a key the issuer does not publish",
         "an access token by its type",
@@ -133,6 +135,10 @@ def test_a_token_that_does_not_check_out_is_refused_with_its_reason(issuer, clai
     failure = refused(issuer, token(issuer, **claims))
     assert failure.status_code == 401 and reason in failure.detail
     assert failure.headers == {"WWW-Authenticate": "Bearer"}
+
+
+def test_a_token_for_several_audiences_passes_when_azp_names_the_editor(issuer):
+    member_from(token(issuer, aud=[AUDIENCE, "another-client"], azp=AUDIENCE), [issuer], AUDIENCE)
 
 
 @pytest.mark.parametrize(
