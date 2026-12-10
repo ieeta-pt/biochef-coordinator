@@ -73,12 +73,14 @@ def member_from(token: str, issuers: list[str], audience: str) -> str:
     except (OSError, ValueError, KeyError):
         raise ProviderUnreachable() from None
     try:
-        key = keys.get_signing_key_from_jwt(token).key
+        key = keys.get_signing_key_from_jwt(token)
     except jwt.PyJWKClientConnectionError:
         raise ProviderUnreachable() from None
     except (jwt.PyJWKClientError, jwt.InvalidTokenError):
         raise Unauthenticated("Signed with no key the issuer publishes.") from None
     try:
+        # The PyJWK, not its bare key: a token whose header names another algorithm than
+        # the key's is refused, rather than tried with that key.
         claims = jwt.decode(
             token,
             key,
@@ -87,7 +89,7 @@ def member_from(token: str, issuers: list[str], audience: str) -> str:
             issuer=issuer,
             options={"require": ["iss", "sub", "aud", "exp", "iat"]},
         )
-    except jwt.InvalidTokenError as failure:
+    except jwt.PyJWTError as failure:
         raise Unauthenticated(f"{failure}.") from None
     # OpenID Connect Core 1.0, section 3.1.3.7: azp, when present, is the client the token
     # was issued to.

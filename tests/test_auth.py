@@ -1,5 +1,7 @@
 """The researcher API takes a member's ID token, checked against a fake issuer on localhost."""
 
+import base64
+import hmac
 import json
 import socket
 import threading
@@ -9,7 +11,8 @@ from types import SimpleNamespace
 
 import jwt
 import pytest
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -19,6 +22,7 @@ from coordinator.main import app
 AUDIENCE = "biochef-editor"
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+EC_KEY = ec.generate_private_key(ec.SECP256R1())
 JWK = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(KEY.public_key())) | {"kid": "k1"}
 
 
@@ -50,12 +54,21 @@ def issuer():
     server.shutdown()
 
 
-def token(issuer, key=KEY, kid="k1", typ="JWT", **claims):
+def token(issuer, key=KEY, kid="k1", typ="JWT", alg="RS256", **claims):
     now = int(time.time())
     body = {"iss": issuer, "sub": "d4e5f6@lifescience-ri.eu", "aud": AUDIENCE, "iat": now}
     body = {**body, "exp": now + 3600, **claims}
     body = {name: value for name, value in body.items() if value is not None}
-    return jwt.encode(body, key, algorithm="RS256", headers={"kid": kid, "typ": typ})
+    return jwt.encode(body, key, algorithm=alg, headers={"kid": kid, "typ": typ})
+
+
+def hmac_forgery(issuer):
+    """HS256 with the issuer's published key as the secret, under that key's kid."""
+    header = base64.urlsafe_b64encode(b'{"alg":"HS256","kid":"k1"}').rstrip(b"=")
+    signed = header + b"." + token(issuer).split(".")[1].encode()
+    secret = KEY.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
+    signature = base64.urlsafe_b64encode(hmac.digest(secret, signed, "sha256")).rstrip(b"=")
+    return (signed + b"." + signature).decode()
 
 
 def refused(issuer, value, issuers=None):
@@ -76,6 +89,7 @@ def test_a_valid_id_token_names_the_member_by_issuer_and_sub(issuer):
         ({"exp": int(time.time()) - 10}, "expired"),
         ({"exp": None}, '"exp"'),
         ({"iat": None}, '"iat"'),
+        ({"sub": None}, '"sub"'),
         ({"azp": "another-client"}, "another client"),
         ({"key": OTHER_KEY}, "Signature verification failed"),
         ({"kid": "k9"}, "no key the issuer publishes"),
@@ -88,6 +102,7 @@ def test_a_valid_id_token_names_the_member_by_issuer_and_sub(issuer):
         "expired",
         "no exp",
         "no iat",
+        "no sub",
         "issued to another client",
         "signed with another key",
         "a key the issuer does not publish",
@@ -103,6 +118,19 @@ def test_a_token_that_does_not_check_out_is_refused_with_its_reason(issuer, clai
 
 def test_something_that_is_not_a_jwt_is_refused(issuer):
     assert refused(issuer, "not.a.jwt").status_code == 401
+
+
+@pytest.mark.parametrize(
+    "forge",
+    [
+        lambda issuer: token(issuer, key=EC_KEY, alg="ES256"),
+        lambda issuer: token(issuer, key=None, alg="none"),
+        hmac_forgery,
+    ],
+    ids=["ES256 under an RSA key", "none", "HS256 keyed with the published key"],
+)
+def test_a_token_whose_header_names_another_algorithm_than_its_key_is_a_401(issuer, forge):
+    assert refused(issuer, forge(issuer)).status_code == 401
 
 
 def test_an_issuer_whose_discovery_document_names_another_is_not_trusted(issuer):
