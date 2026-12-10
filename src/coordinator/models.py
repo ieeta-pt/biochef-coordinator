@@ -831,8 +831,11 @@ class RequestRefusal(NodeDecision):
         description="The first check that failed. Check 10 tells three cases apart, because "
         "each asks something different of the member: token_invalid, the request's token "
         "could not be used (missing, expired while the request waited, not theirs, or refused "
-        "by LS Login), so the member sends the request again; visa_missing, access not "
-        "approved yet; access_revoked, access approved and then revoked."
+        "by LS Login), so the member sends the request again; access_revoked, access approved "
+        "and then revoked, only where the node can tell; visa_missing, every other case of no "
+        "access the node accepts: not approved yet, approved and later closed (the node keeps "
+        "only the application's current state), or a dataset whose visa value the node has not "
+        "set yet. So visa_missing does not always mean the data access committee has to act."
     )
 
 
