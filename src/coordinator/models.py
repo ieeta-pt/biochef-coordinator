@@ -110,25 +110,13 @@ class SigningKey(Signed):
     y: Coordinate
 
 
-class KeyRegistration(Signed):
-    """PUT /me/keys.
+class Member(Signed):
+    """A member who can run jobs, once they have accepted the study version.
 
     The nonce of binding_token is the hash of these keys exactly as sent (biochef-infra
     docs/identity.md), so keys in any other form are refused, never normalised: a
     normalised key would hash to something the member never signed in for.
     """
-
-    signing_key: SigningKey
-    result_key: AgeRecipient = Field(
-        description="The age public key that partials are encrypted for."
-    )
-    binding_token: str = Field(
-        description="LS Login ID token whose nonce is the hash of both keys."
-    )
-
-
-class Member(Signed):
-    """A member who can run jobs, once they have accepted the study version"""
 
     member: MemberId = Field(
         description="The member's id in the study, an opaque value such as m-02. Never "
@@ -136,8 +124,12 @@ class Member(Signed):
     )
     ls_aai_id: str
     signing_key: SigningKey
-    result_key: AgeRecipient
-    binding_token: str
+    result_key: AgeRecipient = Field(
+        description="The age public key that partials are encrypted for."
+    )
+    binding_token: str = Field(
+        description="LS Login ID token whose nonce is the hash of both keys."
+    )
 
 
 class ResultMember(Signed):
@@ -187,7 +179,9 @@ class StudyVersion(Signed):
     Each node approves its digest: the SHA-256 of its RFC 8785 form without signature.
     """
 
-    study_id: str
+    study_id: Digest = Field(
+        description="The study's id: a SHA-256 digest of its content, the same in every version."
+    )
     version: int
     previous_digest: Digest | None = None
     goal: str
@@ -272,7 +266,7 @@ class Acceptance(Signed):
     that the coordinator never stores an unbounded acceptance.
     """
 
-    study_id: str
+    study_id: Digest
     version: int
     digest: Digest = Field(description="The study version's digest.")
     member: MemberId
@@ -355,7 +349,7 @@ class StudyVersionStatus(BaseModel):
 class Study(BaseModel):
     """GET /studies/{id}: the versions and each node's approval"""
 
-    study_id: str
+    study_id: Digest
     versions: list[StudyVersionStatus]
 
 
@@ -407,7 +401,7 @@ class JobRequest(Signed):
     """What the member signs, once per node, with ES256 over its RFC 8785 form"""
 
     request_id: str
-    study_id: str
+    study_id: Digest
     study_version: int
     study_digest: Digest
     workflow_digest: Digest
@@ -509,7 +503,7 @@ class JobState(BaseModel):
 
     job_id: str
     request_id: str
-    study_id: str
+    study_id: Digest
     study_version: int
     workflow_digest: Digest
     submitted_by: str
@@ -527,7 +521,7 @@ class PartialPredicate(Signed):
     request_id: str
     task_id: str
     attempt: int
-    study_id: str
+    study_id: Digest
     study_version: int
     study_digest: Digest
     workflow_digest: Digest
@@ -613,7 +607,7 @@ class SiteStatus(BaseModel):
 
 
 class SiteListNode(BaseModel):
-    """One node on the site list, with its keys"""
+    """One node on the site list: its keys, and whether requests to it carry the member's token"""
 
     node: str
     encryption_key: str = Field(
@@ -628,15 +622,16 @@ class SiteListNode(BaseModel):
         description="sha256: and the SHA-256, in lowercase hex, of the node's client certificate "
         "in DER."
     )
-
-
-class LsLoginKey(BaseModel):
-    """A key LS Login signs ID tokens with, now or in the past"""
-
-    jwk: dict[str, Any] = Field(description="The public key as LS Login published it, with kid.")
-    published_from: datetime = Field(description="When LS Login started publishing it.")
-    published_until: datetime | None = Field(
-        None, description="When LS Login stopped publishing it. Absent while it still does."
+    member_token: Literal["none", "request", "own"] = Field(
+        description="How the node uses the member's token: none, it takes no token; request, a "
+        "fresh access token sealed beside each request, used for that run only; own, the node "
+        "exchanges it for its own refresh token. The editor reads it to know whether to seal a "
+        "token for this node."
+    )
+    member_token_scope: str | None = Field(
+        None,
+        description='Only outside none: the scope the token needs, for example "openid '
+        'ga4gh_passport_v1".',
     )
 
 
@@ -646,11 +641,6 @@ class SiteList(BaseModel):
     version: int = Field(description="Increases with every new list.")
     expires_at: datetime = Field(description="ISO 8601, with its zone.")
     nodes: list[SiteListNode]
-    ls_login_keys: list[LsLoginKey] = Field(
-        description="The history of LS Login's signing keys. A node checks each member's "
-        "binding_token against it, so the token can still be checked after LS Login rotates "
-        "its keys."
-    )
 
 
 class AgentInfo(BaseModel):
@@ -728,7 +718,7 @@ class PendingApproval(BaseModel):
     """
 
     kind: Literal["study", "workflow"]
-    study_id: str
+    study_id: Digest
     version: int = Field(description="The study version.")
     digest: Digest = Field(description="The study version's digest, or the workflow's.")
 
@@ -736,7 +726,7 @@ class PendingApproval(BaseModel):
 class NewAcceptance(BaseModel):
     """An acceptance that names this node, waiting to be fetched"""
 
-    study_id: str
+    study_id: Digest
     version: int
     member: str
 

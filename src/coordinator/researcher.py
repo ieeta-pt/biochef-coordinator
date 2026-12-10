@@ -15,10 +15,9 @@ from coordinator.models import (
     Acceptance,
     AcceptanceSubmission,
     AddWorkflow,
+    Digest,
     JobState,
     JobSubmission,
-    KeyRegistration,
-    Member,
     NodeApproval,
     Partial,
     SiteStatus,
@@ -45,6 +44,7 @@ CurrentMember = Annotated[str, Depends(current_member)]
 
 
 NODES = ["biodata-pt", "ifb-fr", "nottingham"]
+STUDY_ID = "sha256:5d1f" + "0" * 60
 STUDY_DIGEST = "sha256:9f2c" + "0" * 60
 WORKFLOW_DIGEST = "sha256:41ab" + "0" * 60
 APPROVED_AT = datetime(2026, 10, 22, 9, 12, tzinfo=UTC)
@@ -94,7 +94,7 @@ def job_state(job_id: str, state: str, tasks: list[tuple[str, str, int]]) -> Job
     return JobState(
         job_id=job_id,
         request_id="rq_5b8e...",
-        study_id="st-01",
+        study_id=STUDY_ID,
         study_version=3,
         workflow_digest=WORKFLOW_DIGEST,
         submitted_by="m-02",
@@ -113,7 +113,7 @@ def partial(node: str, task_id: str) -> Partial:
             "request_id": "rq_5b8e...",
             "task_id": task_id,
             "attempt": 1,
-            "study_id": "st-01",
+            "study_id": STUDY_ID,
             "study_version": 3,
             "study_digest": STUDY_DIGEST,
             "workflow_digest": WORKFLOW_DIGEST,
@@ -142,15 +142,6 @@ async def list_sites() -> list[SiteStatus]:
     ]
 
 
-@router.put(
-    "/me/keys",
-    summary="Register the caller's signing key and result key",
-    response_model_exclude_unset=True,
-)
-async def register_keys(keys: KeyRegistration, member: CurrentMember) -> Member:
-    return Member(member=member, ls_aai_id="d4e5f6...@lifescience-ri.eu", **keys.model_dump())
-
-
 @router.post("/studies", status_code=201, summary="Propose a study")
 async def propose_study(study: StudyVersion) -> StudyVersionStatus:
     return StudyVersionStatus(
@@ -163,7 +154,7 @@ async def propose_study(study: StudyVersion) -> StudyVersionStatus:
     status_code=201,
     summary="Propose a new version of a study; the nodes approve it again",
 )
-async def propose_study_version(study_id: str, study: StudyVersion) -> StudyVersionStatus:
+async def propose_study_version(study_id: Digest, study: StudyVersion) -> StudyVersionStatus:
     return StudyVersionStatus(
         version=study.version, digest=STUDY_DIGEST, approvals=approvals("pending")
     )
@@ -183,7 +174,7 @@ async def propose_study_version(study_id: str, study: StudyVersion) -> StudyVers
     response_model_exclude_unset=True,
 )
 async def accept_study_version(
-    study_id: str, version: int, body: AcceptanceSubmission, member: CurrentMember
+    study_id: Digest, version: int, body: AcceptanceSubmission, member: CurrentMember
 ) -> Acceptance:
     """The caller must be the acceptance's member, and a member who can run jobs in that
     version. Its digest must be the version's, and its nodes ones the version names. The
@@ -193,7 +184,7 @@ async def accept_study_version(
 
 
 @router.get("/studies/{study_id}", summary="A study's versions and each node's approval")
-async def get_study(study_id: str) -> Study:
+async def get_study(study_id: Digest) -> Study:
     return Study(
         study_id=study_id,
         versions=[
@@ -213,7 +204,7 @@ async def get_study(study_id: str) -> Study:
     status_code=201,
     summary="Add a workflow to an approved study version",
 )
-async def add_workflow(study_id: str, body: AddWorkflow) -> WorkflowStatus:
+async def add_workflow(study_id: Digest, body: AddWorkflow) -> WorkflowStatus:
     return WorkflowStatus(
         digest=WORKFLOW_DIGEST,
         study_version=body.study_version,
@@ -223,7 +214,7 @@ async def add_workflow(study_id: str, body: AddWorkflow) -> WorkflowStatus:
 
 
 @router.get("/studies/{study_id}/workflows", summary="A study's workflows and their approvals")
-async def list_workflows(study_id: str) -> list[WorkflowStatus]:
+async def list_workflows(study_id: Digest) -> list[WorkflowStatus]:
     return [WORKFLOW_STATUS]
 
 
@@ -231,12 +222,12 @@ async def list_workflows(study_id: str) -> list[WorkflowStatus]:
     "/studies/{study_id}/workflows/{digest}/withdraw",
     summary="Withdraw a workflow from new jobs",
 )
-async def withdraw_workflow(study_id: str, digest: str) -> WorkflowStatus:
+async def withdraw_workflow(study_id: Digest, digest: str) -> WorkflowStatus:
     return WORKFLOW_STATUS.model_copy(update={"digest": digest, "withdrawn": True})
 
 
 @router.post("/studies/{study_id}/jobs", status_code=201, summary="Submit a job")
-async def submit_job(study_id: str, job: JobSubmission, member: CurrentMember) -> JobState:
+async def submit_job(study_id: Digest, job: JobSubmission, member: CurrentMember) -> JobState:
     first = job.tasks[0].job_request
     return JobState(
         job_id="j-19c",
