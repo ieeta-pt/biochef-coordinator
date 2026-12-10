@@ -34,7 +34,10 @@ MAX_NODES = 64
 MAX_LICENSES = 32
 """REMS licenses the member accepts at one node: a resource and its workflow carry a few."""
 MAX_SEALED_TOKEN_CHARS = 16_384
-"""A sealed token in base64, about 12 KiB: a refresh token and age's header take 1 to 2 KiB."""
+"""A sealed token in base64, about 12 KiB: a token and age's header take 1 to 2 KiB."""
+MAX_PAYLOAD_CHARS = 1_048_576
+"""An encrypted payload in base64, about 768 KiB: a workflow names its tools by digest, so it
+is small. Tasks reach the agent inside a poll, and the agent reads at most 8 MiB of one."""
 
 MemberId = Annotated[str, StringConstraints(max_length=MAX_ID_CHARS)]
 """A member's id in the study, an opaque value such as m-02."""
@@ -219,13 +222,15 @@ def _sha256_of_base64(value: str) -> str:
 
 
 class SealedToken(Signed):
-    """A member's LS Login refresh token, encrypted with age for one node.
+    """A member's LS Login token, encrypted with age for one node. Beside a job request, it
+    is the member's access token, valid for about an hour.
 
     Only that node can open it; the coordinator stores and relays it as it is.
     """
 
     enc: Literal["age-x25519"]
     ciphertext: str = Field(
+        min_length=1,
         max_length=MAX_SEALED_TOKEN_CHARS,
         description="The age ciphertext, in its binary form, in base64.",
     )
@@ -406,27 +411,53 @@ class JobRequest(Signed):
     datasets: list[str]
     not_after: Timestamp
     payload_digest: Digest = Field(description="The SHA-256 of the decrypted payload.")
+    token_digest: Digest | None = Field(
+        None,
+        description="The SHA-256 of the sealed token's ciphertext in its binary form, so the "
+        "token beside the request cannot be swapped. Only for a node that needs the member's "
+        "token (member_token request or own).",
+    )
 
 
 class EncryptedPayload(Signed):
     """The task's payload, encrypted for the node with age.
 
     Decrypted, it is a JSON object with workflow, the workflow to run, whose digest must be
-    workflow_digest. It has no visas: each node fetches them itself with the member's
-    sealed token (biochef-infra docs/identity.md). Until the payload maps datasets to the
-    workflow's inputs (a follow-up), a provisional convention applies: each input node takes
-    the one dataset file named after it (reads takes reads or reads.fastq). A node refuses
-    anything it cannot match, and never guesses.
+    workflow_digest. It has no visas: each node fetches them itself with the member's token
+    sealed beside the request (biochef-infra docs/identity.md). Until the payload maps
+    datasets to the workflow's inputs (a follow-up), a provisional convention applies: each
+    input node takes the one dataset file named after it (reads takes reads or reads.fastq).
+    A node refuses anything it cannot match, and never guesses.
     """
 
     enc: Literal["age-x25519"]
-    ciphertext: str = Field(description="The age ciphertext, in its binary form, in base64.")
+    ciphertext: str = Field(
+        max_length=MAX_PAYLOAD_CHARS,
+        description="The age ciphertext, in its binary form, in base64.",
+    )
+
+
+def _token_matches(request: JobRequest, token: SealedToken | None) -> None:
+    if (request.token_digest is None) != (token is None):
+        raise ValueError("a sealed token comes exactly when the request names its digest")
+    if token is not None and _sha256_of_base64(token.ciphertext) != request.token_digest:
+        raise ValueError("the sealed token is not the one the request names")
 
 
 class SignedJobRequest(BaseModel):
     job_request: JobRequest
     signature: Signature
     payload: EncryptedPayload
+    sealed_token: SealedToken | None = Field(
+        None,
+        description="The member's access token sealed to this node, outside what the member "
+        "signs: the request names it by token_digest.",
+    )
+
+    @model_validator(mode="after")
+    def _token_is_the_one_named(self) -> Self:
+        _token_matches(self.job_request, self.sealed_token)
+        return self
 
 
 class JobSubmission(BaseModel):
@@ -670,6 +701,14 @@ class TaskEnvelope(BaseModel):
     job_request: JobRequest
     signature: Signature
     payload: EncryptedPayload
+    sealed_token: SealedToken | None = Field(
+        None, description="This node's sealed token, as the member submitted it."
+    )
+
+    @model_validator(mode="after")
+    def _token_is_the_one_named(self) -> Self:
+        _token_matches(self.job_request, self.sealed_token)
+        return self
 
 
 class PendingApproval(BaseModel):

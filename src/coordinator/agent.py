@@ -208,9 +208,11 @@ def task_for(node: str, now: datetime) -> TaskEnvelope:
                 "datasets": ["EGAD00001001234"],
                 "not_after": f"{now + timedelta(days=7):%Y-%m-%dT%H:%M:%SZ}",
                 "payload_digest": "sha256:77d1" + "0" * 60,
+                "token_digest": SEALED_TOKEN_DIGEST,
             },
             "signature": {"alg": "ES256", "sig": SIGNATURE},
             "payload": {"enc": "age-x25519", "ciphertext": "YWdlLWVuY3J5cHRpb24..."},
+            "sealed_token": SEALED_TOKEN.model_dump(),
         }
     )
 

@@ -300,10 +300,11 @@
       },
       "EncryptedPayload": {
         "additionalProperties": false,
-        "description": "The task's payload, encrypted for the node with age.\n\nDecrypted, it is a JSON object with workflow, the workflow to run, whose digest must be\nworkflow_digest. It has no visas: each node fetches them itself with the member's\nsealed token (biochef-infra docs/identity.md). Until the payload maps datasets to the\nworkflow's inputs (a follow-up), a provisional convention applies: each input node takes\nthe one dataset file named after it (reads takes reads or reads.fastq). A node refuses\nanything it cannot match, and never guesses.",
+        "description": "The task's payload, encrypted for the node with age.\n\nDecrypted, it is a JSON object with workflow, the workflow to run, whose digest must be\nworkflow_digest. It has no visas: each node fetches them itself with the member's token\nsealed beside the request (biochef-infra docs/identity.md). Until the payload maps\ndatasets to the workflow's inputs (a follow-up), a provisional convention applies: each\ninput node takes the one dataset file named after it (reads takes reads or reads.fastq).\nA node refuses anything it cannot match, and never guesses.",
         "properties": {
           "ciphertext": {
             "description": "The age ciphertext, in its binary form, in base64.",
+            "maxLength": 1048576,
             "title": "Ciphertext",
             "type": "string"
           },
@@ -387,6 +388,19 @@
           "study_version": {
             "title": "Study Version",
             "type": "integer"
+          },
+          "token_digest": {
+            "anyOf": [
+              {
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The SHA-256 of the sealed token's ciphertext in its binary form, so the token beside the request cannot be swapped. Only for a node that needs the member's token (member_token request or own).",
+            "title": "Token Digest"
           },
           "workflow_digest": {
             "pattern": "^sha256:[0-9a-f]{64}$",
@@ -1128,11 +1142,12 @@
       },
       "SealedToken": {
         "additionalProperties": false,
-        "description": "A member's LS Login refresh token, encrypted with age for one node.\n\nOnly that node can open it; the coordinator stores and relays it as it is.",
+        "description": "A member's LS Login token, encrypted with age for one node. Beside a job request, it\nis the member's access token, valid for about an hour.\n\nOnly that node can open it; the coordinator stores and relays it as it is.",
         "properties": {
           "ciphertext": {
             "description": "The age ciphertext, in its binary form, in base64.",
             "maxLength": 16384,
+            "minLength": 1,
             "title": "Ciphertext",
             "type": "string"
           },
@@ -1191,6 +1206,17 @@
           },
           "payload": {
             "$ref": "#/components/schemas/EncryptedPayload"
+          },
+          "sealed_token": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SealedToken"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The member's access token sealed to this node, outside what the member signs: the request names it by token_digest."
           },
           "signature": {
             "$ref": "#/components/schemas/Signature"
@@ -1641,6 +1667,17 @@
           },
           "payload": {
             "$ref": "#/components/schemas/EncryptedPayload"
+          },
+          "sealed_token": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SealedToken"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This node's sealed token, as the member submitted it."
           },
           "signature": {
             "$ref": "#/components/schemas/Signature"
