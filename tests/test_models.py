@@ -10,15 +10,18 @@ from pydantic import ValidationError
 
 from coordinator.agent import study_version
 from coordinator.models import (
+    MAX_PAYLOAD_CHARS,
     AcceptanceSubmission,
     Approval,
     JobSubmission,
     Member,
     Partial,
     ResultMember,
+    SignedJobRequest,
     Statement,
     StudyVersion,
     TaskDecision,
+    TaskEnvelope,
     TaskEvent,
     TaskRefusal,
 )
@@ -265,6 +268,69 @@ def test_a_job_has_one_task_per_node_under_its_request_id():
 def test_a_job_whose_tasks_disagree_is_refused(tasks, message):
     with pytest.raises(ValidationError, match=message):
         JobSubmission.model_validate({"request_id": "rq_1", "tasks": tasks})
+
+
+# The member's token beside each request: exactly the one the request names, or none. The
+# editor submits a request and the coordinator delivers it, so both models hold the rule.
+
+TOKEN = {"enc": "age-x25519", "ciphertext": SEALED}
+LONGEST_PAYLOAD = base64.b64encode(bytes(786_432)).decode()
+CARRIERS = pytest.mark.parametrize("model", [SignedJobRequest, TaskEnvelope])
+
+
+def sent(model, sealed_token=None, ciphertext=None, **job_request):
+    """One node's request as the editor submits it, or as the coordinator delivers it."""
+    document = task("biodata-pt", **job_request)
+    if sealed_token is not None:
+        document["sealed_token"] = sealed_token
+    if ciphertext is not None:
+        document["payload"]["ciphertext"] = ciphertext
+    if model is TaskEnvelope:
+        document |= {"task_id": "tk_1", "attempt": 1, "lease_id": "ls_1"}
+    return model.model_validate(document)
+
+
+@CARRIERS
+def test_a_request_carries_the_sealed_token_it_names(model):
+    sent(model, TOKEN, token_digest=SEALED_DIGEST)
+
+
+@CARRIERS
+def test_a_request_without_a_token_leaves_without_token_digest(model):
+    assert "token_digest" not in dump(sent(model))["job_request"]
+
+
+@CARRIERS
+@pytest.mark.parametrize(
+    ("token", "digest", "message"),
+    [
+        ({"enc": "age-x25519", "ciphertext": "YWdl"}, SEALED_DIGEST, "not the one"),
+        ({"enc": "age-x25519", "ciphertext": "not base64!"}, SEALED_DIGEST, "base64"),
+        (TOKEN, None, "exactly when"),
+        (None, SEALED_DIGEST, "exactly when"),
+        (
+            {"enc": "age-x25519", "ciphertext": ""},
+            "sha256:" + hashlib.sha256(b"").hexdigest(),
+            "at least 1",
+        ),
+    ],
+    ids=["another token", "not base64", "no digest", "no token", "empty token"],
+)
+def test_a_request_whose_token_disagrees_is_refused(model, token, digest, message):
+    with pytest.raises(ValidationError, match=message):
+        sent(model, token, token_digest=digest)
+
+
+@CARRIERS
+def test_a_payload_at_its_limit_is_accepted(model):
+    assert len(LONGEST_PAYLOAD) == MAX_PAYLOAD_CHARS
+    sent(model, ciphertext=LONGEST_PAYLOAD)
+
+
+@CARRIERS
+def test_a_payload_past_its_limit_is_refused(model):
+    with pytest.raises(ValidationError, match="at most"):
+        sent(model, ciphertext=LONGEST_PAYLOAD + "AAAA")
 
 
 # Study versions: who can run jobs, until when, and the proposer's signature.
