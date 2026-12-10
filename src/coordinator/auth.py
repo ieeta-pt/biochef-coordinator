@@ -8,6 +8,7 @@ and sub together, because a sub is unique only within one issuer.
 import http.client
 import json
 import logging
+import re
 import urllib.request
 from functools import lru_cache
 from typing import Annotated
@@ -26,6 +27,9 @@ TIMEOUT_S = 10
 # still takes a token it has just issued.
 LEEWAY_S = 30
 ACCESS_TOKEN_TYPES = {"at+jwt", "application/at+jwt"}
+# The editor's login nonce. The token that carries a member's keys has the hash of those keys
+# as its nonce instead (agent node/identity.py), so neither token passes for the other.
+LOGIN_NONCE = re.compile(r"biochef\.login\.[A-Za-z0-9_-]{43}")
 # What urllib and PyJWT raise when the provider is down or serves something unusable.
 UNREACHABLE = (OSError, ValueError, http.client.HTTPException)
 
@@ -34,7 +38,8 @@ logger = logging.getLogger(__name__)
 bearer = HTTPBearer(
     auto_error=False,
     scheme_name="IdToken",
-    description="The member's ID token from their identity provider, LS Login by default. "
+    description="The member's ID token from their identity provider, LS Login by default, "
+    "from the editor's login: its nonce is biochef.login. and 43 base64url characters. "
     "Never an access token: those reach a node only sealed to it, inside a job request.",
 )
 
@@ -119,6 +124,9 @@ def member_from(token: str, issuers: list[str], audience: str) -> str:
     # was issued to.
     if claims.get("azp", audience) != audience:
         raise Unauthenticated("Issued to another client.")
+    nonce = claims.get("nonce")
+    if not isinstance(nonce, str) or not LOGIN_NONCE.fullmatch(nonce):
+        raise Unauthenticated("Not from the editor's login: no login nonce.")
     return f"{issuer}#{claims['sub']}"
 
 

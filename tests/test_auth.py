@@ -3,6 +3,7 @@
 import base64
 import hmac
 import json
+import secrets
 import socket
 import threading
 import time
@@ -23,6 +24,7 @@ AUDIENCE = "biochef-editor"
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 EC_KEY = ec.generate_private_key(ec.SECP256R1())
+NONCE = "biochef.login." + secrets.token_urlsafe(32)
 JWK = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(KEY.public_key())) | {"kid": "k1"}
 
 
@@ -66,7 +68,7 @@ def issuer():
 def token(issuer, key=KEY, kid="k1", typ="JWT", alg="RS256", **claims):
     now = int(time.time())
     body = {"iss": issuer, "sub": "d4e5f6@lifescience-ri.eu", "aud": AUDIENCE, "iat": now}
-    body = {**body, "exp": now + 3600, **claims}
+    body = {**body, "exp": now + 3600, "nonce": NONCE, **claims}
     body = {name: value for name, value in body.items() if value is not None}
     return jwt.encode(body, key, algorithm=alg, headers={"kid": kid, "typ": typ})
 
@@ -105,6 +107,9 @@ def test_a_valid_id_token_names_the_member_by_issuer_and_sub(issuer):
         ({"kid": "k9"}, "no key the issuer publishes"),
         ({"typ": "at+jwt"}, "access token"),
         ({"scope": "openid ga4gh_passport_v1"}, "access token"),
+        ({"nonce": None}, "login nonce"),
+        ({"nonce": secrets.token_urlsafe(32)}, "login nonce"),
+        ({"nonce": NONCE + "="}, "login nonce"),
     ],
     ids=[
         "another audience",
@@ -119,6 +124,9 @@ def test_a_valid_id_token_names_the_member_by_issuer_and_sub(issuer):
         "a key the issuer does not publish",
         "an access token by its type",
         "an access token by its scope",
+        "no nonce",
+        "the nonce of a member's keys",
+        "a login nonce with padding",
     ],
 )
 def test_a_token_that_does_not_check_out_is_refused_with_its_reason(issuer, claims, reason):

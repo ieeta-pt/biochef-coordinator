@@ -4,7 +4,7 @@ The BioChef Coordinator. It stores studies, each node's approvals and jobs, whic
 
 The API is described in [openapi.json](openapi.json). Once the service is running, it is browsable at http://localhost:8000/docs.
 
-Every call to the researcher API (`/api/v1`) carries the member's ID token from their identity provider, LS Login by default, as `Authorization: Bearer`. `COORDINATOR_OIDC_ISSUERS` and `COORDINATOR_OIDC_AUDIENCE` say which issuers to trust and the editor's client id.
+Every call to the researcher API (`/api/v1`) carries the member's ID token from their identity provider, LS Login by default, as `Authorization: Bearer`. The token must come from the editor's login: its `nonce` is `biochef.login.` followed by 43 base64url characters. `COORDINATOR_OIDC_ISSUERS` and `COORDINATOR_OIDC_AUDIENCE` say which issuers to trust and the editor's client id.
 
 ## Run it
 

@@ -2039,7 +2039,7 @@
     },
     "securitySchemes": {
       "IdToken": {
-        "description": "The member's ID token from their identity provider, LS Login by default. Never an access token: those reach a node only sealed to it, inside a job request.",
+        "description": "The member's ID token from their identity provider, LS Login by default, from the editor's login: its nonce is biochef.login. and 43 base64url characters. Never an access token: those reach a node only sealed to it, inside a job request.",
         "scheme": "bearer",
         "type": "http"
       }
