@@ -2713,6 +2713,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
         "security": [
@@ -2770,6 +2780,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
         "security": [
@@ -2849,6 +2869,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
         "security": [
@@ -2911,6 +2941,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
         "security": [
@@ -2961,6 +3001,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
         "security": [
@@ -3017,6 +3067,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
         "security": [
@@ -3075,6 +3135,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
         "security": [
@@ -3143,6 +3213,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
         "security": [
@@ -3211,6 +3291,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
         "security": [
@@ -3299,6 +3389,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
         "security": [
@@ -3361,6 +3461,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
         "security": [
@@ -3427,6 +3537,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
         "security": [
@@ -3494,6 +3614,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
           }
         },
         "security": [

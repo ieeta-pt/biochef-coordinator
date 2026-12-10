@@ -10,7 +10,12 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends
 from fastapi.sse import EventSourceResponse
 
-from coordinator.auth import UNAUTHENTICATED, CurrentMember, current_member
+from coordinator.auth import (
+    PROVIDER_UNREACHABLE,
+    UNAUTHENTICATED,
+    CurrentMember,
+    current_member,
+)
 from coordinator.models import (
     Acceptance,
     AcceptanceSubmission,
@@ -34,7 +39,7 @@ from coordinator.problems import INVALID_REQUEST, Problem
 router = APIRouter(
     prefix="/api/v1",
     tags=["researcher"],
-    responses=INVALID_REQUEST | UNAUTHENTICATED,
+    responses=INVALID_REQUEST | UNAUTHENTICATED | PROVIDER_UNREACHABLE,
     dependencies=[Depends(current_member)],
 )
 

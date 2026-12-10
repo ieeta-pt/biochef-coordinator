@@ -28,22 +28,31 @@ JWK = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(KEY.public_key())) | {"kid":
 
 @pytest.fixture(scope="module")
 def issuer():
-    """An issuer that publishes a discovery document and its keys. /liar/ publishes a
-    discovery document that names /oidc/ instead of itself."""
+    """An issuer that publishes a discovery document and its keys, and beside it others that
+    are broken one way each."""
     server = HTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
     url = f"http://127.0.0.1:{server.server_port}"
 
+    def named(name, issuer=None):
+        return {"issuer": f"{url}/{issuer or name}/", "jwks_uri": f"{url}/{name}/jwks"}
+
+    served = {
+        "/oidc/.well-known/openid-configuration": named("oidc"),
+        "/oidc/jwks": {"keys": [JWK]},
+        "/liar/.well-known/openid-configuration": named("oidc"),
+        "/garbled/.well-known/openid-configuration": named("garbled"),
+        "/garbled/jwks": b"not json",
+        "/keyless/.well-known/openid-configuration": named("keyless"),
+        "/keyless/jwks": {"keys": []},
+        "/listed/.well-known/openid-configuration": [named("listed")],
+    }
+
     class Issuer(BaseHTTPRequestHandler):
         def do_GET(self):
-            discovery = {"issuer": f"{url}/oidc/", "jwks_uri": f"{url}/oidc/jwks"}
-            body = {
-                "/oidc/.well-known/openid-configuration": discovery,
-                "/liar/.well-known/openid-configuration": discovery,
-                "/oidc/jwks": {"keys": [JWK]},
-            }.get(self.path)
-            self.send_response(200 if body else 404)
+            body = served.get(self.path)
+            self.send_response(404 if body is None else 200)
             self.end_headers()
-            self.wfile.write(json.dumps(body or {}).encode())
+            self.wfile.write(body if isinstance(body, bytes) else json.dumps(body).encode())
 
         def log_message(self, *args):
             pass
@@ -133,16 +142,28 @@ def test_a_token_whose_header_names_another_algorithm_than_its_key_is_a_401(issu
     assert refused(issuer, forge(issuer)).status_code == 401
 
 
-def test_an_issuer_whose_discovery_document_names_another_is_not_trusted(issuer):
-    liar = issuer.replace("/oidc/", "/liar/")
-    assert refused(issuer, token(liar), issuers=[liar]).status_code == 503
+@pytest.mark.parametrize(
+    "name",
+    ["liar", "garbled", "keyless", "listed"],
+    ids=[
+        "a discovery document naming another issuer",
+        "a key set that is not JSON",
+        "an empty key set",
+        "a discovery document that is not an object",
+    ],
+)
+def test_an_issuer_that_cannot_vouch_for_its_tokens_is_a_logged_503(issuer, name, caplog):
+    broken = issuer.replace("/oidc/", f"/{name}/")
+    assert refused(issuer, token(broken), issuers=[broken]).status_code == 503
+    assert broken in caplog.text
 
 
-def test_an_issuer_that_cannot_be_reached_is_a_503():
+def test_an_issuer_that_cannot_be_reached_is_a_logged_503(caplog):
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
         gone = f"http://127.0.0.1:{free.getsockname()[1]}/oidc/"
     assert refused(gone, token(gone)).status_code == 503
+    assert gone in caplog.text
 
 
 @pytest.fixture

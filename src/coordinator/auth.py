@@ -5,7 +5,9 @@ The coordinator checks it against the issuer's published keys and names the memb
 and sub together, because a sub is unique only within one issuer.
 """
 
+import http.client
 import json
+import logging
 import urllib.request
 from functools import lru_cache
 from typing import Annotated
@@ -21,6 +23,10 @@ from coordinator.problems import Problem
 ALGORITHMS = ["RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512"]
 TIMEOUT_S = 10
 ACCESS_TOKEN_TYPES = {"at+jwt", "application/at+jwt"}
+# What urllib and PyJWT raise when the provider is down or serves something unusable.
+UNREACHABLE = (OSError, ValueError, http.client.HTTPException)
+
+logger = logging.getLogger(__name__)
 
 bearer = HTTPBearer(
     auto_error=False,
@@ -30,6 +36,13 @@ bearer = HTTPBearer(
 )
 
 UNAUTHENTICATED = {401: {"model": Problem, "description": "No valid ID token."}}
+PROVIDER_UNREACHABLE = {
+    503: {
+        "model": Problem,
+        "description": "The identity provider cannot be reached, or serves no usable keys, "
+        "so no ID token can be checked.",
+    }
+}
 
 
 class Unauthenticated(HTTPException):
@@ -38,7 +51,9 @@ class Unauthenticated(HTTPException):
 
 
 class ProviderUnreachable(HTTPException):
-    def __init__(self) -> None:
+    def __init__(self, issuer: str, failure: Exception) -> None:
+        # Logged, so a wrong issuer in the settings can be told apart from an outage.
+        logger.warning("Cannot check ID tokens from %s: %r", issuer, failure)
         super().__init__(503, "The identity provider cannot be reached.")
 
 
@@ -48,10 +63,14 @@ def _keys(issuer: str) -> jwt.PyJWKClient:
     url = issuer.rstrip("/") + "/.well-known/openid-configuration"
     with urllib.request.urlopen(url, timeout=TIMEOUT_S) as response:
         discovery = json.load(response)
+    if not isinstance(discovery, dict):
+        raise ValueError(f"the discovery document at {url} is not a JSON object")
     # OpenID Connect Discovery 1.0, section 4.3: otherwise anyone serving a document at
     # that address could vouch for another issuer.
     if discovery.get("issuer") != issuer:
         raise ValueError(f"the discovery document at {url} names another issuer")
+    if not isinstance(discovery.get("jwks_uri"), str):
+        raise ValueError(f"the discovery document at {url} names no jwks_uri")
     return jwt.PyJWKClient(discovery["jwks_uri"], timeout=TIMEOUT_S)
 
 
@@ -70,13 +89,14 @@ def member_from(token: str, issuers: list[str], audience: str) -> str:
 
     try:
         keys = _keys(issuer)
-    except (OSError, ValueError, KeyError):
-        raise ProviderUnreachable() from None
+        keys.get_signing_keys()  # the published set, from the cache or fetched
+    except (*UNREACHABLE, jwt.PyJWTError) as failure:
+        raise ProviderUnreachable(issuer, failure) from None
     try:
         key = keys.get_signing_key_from_jwt(token)
-    except jwt.PyJWKClientConnectionError:
-        raise ProviderUnreachable() from None
-    except (jwt.PyJWKClientError, jwt.InvalidTokenError):
+    except (*UNREACHABLE, jwt.PyJWKClientConnectionError, jwt.PyJWKSetError) as failure:
+        raise ProviderUnreachable(issuer, failure) from None
+    except jwt.PyJWTError:
         raise Unauthenticated("Signed with no key the issuer publishes.") from None
     try:
         # The PyJWK, not its bare key: a token whose header names another algorithm than
