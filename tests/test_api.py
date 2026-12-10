@@ -14,8 +14,8 @@ from coordinator import agent, researcher
 from coordinator.auth import current_member
 from coordinator.main import app
 from tests.documents import (
-    MEMBER_KEYS,
     SIGNATURE,
+    STUDY_ID,
     acceptance_submission,
     node_decision,
     statement,
@@ -33,14 +33,14 @@ def dump(model):
 
 
 PATH = {
-    "study_id": "st-01",
+    "study_id": STUDY_ID,
     "version": 3,
     "digest": "sha256:" + "a" * 64,
     "job_id": "j-19c",
     "task_id": "tk_1",
     "attempt": 1,
 }
-STUDY = dump(agent.study_version("st-01", 3))
+STUDY = dump(agent.study_version(STUDY_ID, 3))
 POLL = {
     "api_version": "1",
     "agent": {
@@ -61,7 +61,6 @@ UPLOAD = {"content": CIPHERTEXT, "headers": {"Content-Digest": f"sha-256=:{CIPHE
 R, A, T = "/api/v1", "/api/agent/v1", "/api/agent/v1/tasks/{task_id}/attempts/{attempt}"
 CALLS = [
     ("GET", f"{R}/sites", {}, 200),
-    ("PUT", f"{R}/me/keys", {"json": {**MEMBER_KEYS, "binding_token": "eyJ..."}}, 200),
     ("POST", f"{R}/studies", {"json": STUDY}, 201),
     ("POST", f"{R}/studies/{{study_id}}/versions", {"json": STUDY}, 201),
     (
@@ -162,7 +161,7 @@ def test_the_site_list_is_served_exactly_as_it_was_signed():
 
 
 def test_a_node_gets_only_its_own_sealed_token_and_it_hashes_to_the_acceptance():
-    for item in client.get(f"{A}/studies/st-01/versions/3/acceptances").json():
+    for item in client.get(f"{A}/studies/{STUDY_ID}/versions/3/acceptances").json():
         tokens = item["acceptance"]["sealed_tokens"]
         raw = base64.b64decode(item["sealed_token"]["ciphertext"])
         assert tokens == {"biodata-pt": "sha256:" + hashlib.sha256(raw).hexdigest()}
@@ -175,13 +174,13 @@ def test_a_node_gets_only_its_own_sealed_token_and_it_hashes_to_the_acceptance()
 )
 def test_an_acceptance_comes_back_byte_for_byte_as_the_member_signed_it(changes):
     sent = acceptance_submission(at="2026-11-29T10:00:00.000+00:00", **changes)
-    response = client.post(f"{R}/studies/st-01/versions/3/acceptances", json=sent)
+    response = client.post(f"{R}/studies/{STUDY_ID}/versions/3/acceptances", json=sent)
     assert response.status_code == 201, response.text
     assert rfc8785.dumps(response.json()) == rfc8785.dumps(sent["acceptance"])
 
 
 def test_the_mock_study_version_comes_back_as_it_was_signed():
-    response = client.get(f"{A}/studies/st-01/versions/3")
+    response = client.get(f"{A}/studies/{STUDY_ID}/versions/3")
     assert rfc8785.dumps(response.json()) == rfc8785.dumps(STUDY)
 
 
@@ -206,8 +205,9 @@ def test_an_upload_says_its_content_digest():
 
 
 def test_an_invalid_request_is_a_problem_that_does_not_echo_its_input():
-    body = {**MEMBER_KEYS, "binding_token": "eyJ-do-not-echo-me", "extra": "eyJ-nor-me"}
-    response = client.put(f"{R}/me/keys", json=body)
+    token = {"enc": "age-x25519", "ciphertext": "eyJ-do-not-echo-me"}
+    body = {"request_id": "rq_1", "tasks": [{"sealed_token": token, "extra": "eyJ-nor-me"}]}
+    response = client.post(f"{R}/studies/st-01/jobs", json=body)
     assert response.status_code == 422
     assert response.headers["content-type"] == "application/problem+json"
     assert "do-not-echo-me" not in response.text and "nor-me" not in response.text

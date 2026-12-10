@@ -56,6 +56,7 @@
             "$ref": "#/components/schemas/Signature"
           },
           "study_id": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Id",
             "type": "string"
           },
@@ -379,6 +380,7 @@
             "type": "string"
           },
           "study_id": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Id",
             "type": "string"
           },
@@ -429,6 +431,7 @@
             "type": "string"
           },
           "study_id": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Id",
             "type": "string"
           },
@@ -495,33 +498,6 @@
         "title": "JobSubmission",
         "type": "object"
       },
-      "KeyRegistration": {
-        "additionalProperties": false,
-        "description": "PUT /me/keys.\n\nThe nonce of binding_token is the hash of these keys exactly as sent (biochef-infra\ndocs/identity.md), so keys in any other form are refused, never normalised: a\nnormalised key would hash to something the member never signed in for.",
-        "properties": {
-          "binding_token": {
-            "description": "LS Login ID token whose nonce is the hash of both keys.",
-            "title": "Binding Token",
-            "type": "string"
-          },
-          "result_key": {
-            "description": "The age public key that partials are encrypted for.",
-            "pattern": "^age1[02-9ac-hj-np-z]{58}$",
-            "title": "Result Key",
-            "type": "string"
-          },
-          "signing_key": {
-            "$ref": "#/components/schemas/SigningKey"
-          }
-        },
-        "required": [
-          "signing_key",
-          "result_key",
-          "binding_token"
-        ],
-        "title": "KeyRegistration",
-        "type": "object"
-      },
       "Lease": {
         "description": "An attempt's hold on its task. An attempt has one lease at a time, so the routes\nunder /tasks/{task_id}/attempts/{attempt} name it by task and attempt.",
         "properties": {
@@ -548,47 +524,12 @@
         "title": "Lease",
         "type": "object"
       },
-      "LsLoginKey": {
-        "description": "A key LS Login signs ID tokens with, now or in the past",
-        "properties": {
-          "jwk": {
-            "additionalProperties": true,
-            "description": "The public key as LS Login published it, with kid.",
-            "title": "Jwk",
-            "type": "object"
-          },
-          "published_from": {
-            "description": "When LS Login started publishing it.",
-            "format": "date-time",
-            "title": "Published From",
-            "type": "string"
-          },
-          "published_until": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When LS Login stopped publishing it. Absent while it still does.",
-            "title": "Published Until"
-          }
-        },
-        "required": [
-          "jwk",
-          "published_from"
-        ],
-        "title": "LsLoginKey",
-        "type": "object"
-      },
       "Member": {
         "additionalProperties": false,
-        "description": "A member who can run jobs, once they have accepted the study version",
+        "description": "A member who can run jobs, once they have accepted the study version.\n\nThe nonce of binding_token is the hash of these keys exactly as sent (biochef-infra\ndocs/identity.md), so keys in any other form are refused, never normalised: a\nnormalised key would hash to something the member never signed in for.",
         "properties": {
           "binding_token": {
+            "description": "LS Login ID token whose nonce is the hash of both keys.",
             "title": "Binding Token",
             "type": "string"
           },
@@ -603,6 +544,7 @@
             "type": "string"
           },
           "result_key": {
+            "description": "The age public key that partials are encrypted for.",
             "pattern": "^age1[02-9ac-hj-np-z]{58}$",
             "title": "Result Key",
             "type": "string"
@@ -629,6 +571,7 @@
             "type": "string"
           },
           "study_id": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Id",
             "type": "string"
           },
@@ -867,6 +810,7 @@
             "type": "string"
           },
           "study_id": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Id",
             "type": "string"
           },
@@ -916,6 +860,7 @@
             "type": "string"
           },
           "study_id": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Id",
             "type": "string"
           },
@@ -1302,14 +1247,6 @@
             "title": "Expires At",
             "type": "string"
           },
-          "ls_login_keys": {
-            "description": "The history of LS Login's signing keys. A node checks each member's binding_token against it, so the token can still be checked after LS Login rotates its keys.",
-            "items": {
-              "$ref": "#/components/schemas/LsLoginKey"
-            },
-            "title": "Ls Login Keys",
-            "type": "array"
-          },
           "nodes": {
             "items": {
               "$ref": "#/components/schemas/SiteListNode"
@@ -1326,14 +1263,13 @@
         "required": [
           "version",
           "expires_at",
-          "nodes",
-          "ls_login_keys"
+          "nodes"
         ],
         "title": "SiteList",
         "type": "object"
       },
       "SiteListNode": {
-        "description": "One node on the site list, with its keys",
+        "description": "One node on the site list: its keys, and whether requests to it carry the member's token",
         "properties": {
           "certificate": {
             "description": "sha256: and the SHA-256, in lowercase hex, of the node's client certificate in DER.",
@@ -1345,6 +1281,28 @@
             "description": "The age X25519 recipient, in lowercase, that job payloads are encrypted for. Studies name it by its fingerprint.",
             "title": "Encryption Key",
             "type": "string"
+          },
+          "member_token": {
+            "description": "How the node uses the member's token: none, it takes no token; request, a fresh access token sealed beside each request, used for that run only; own, the node exchanges it for its own refresh token. The editor reads it to know whether to seal a token for this node.",
+            "enum": [
+              "none",
+              "request",
+              "own"
+            ],
+            "title": "Member Token",
+            "type": "string"
+          },
+          "member_token_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only outside none: the scope the token needs, for example \"openid ga4gh_passport_v1\".",
+            "title": "Member Token Scope"
           },
           "node": {
             "title": "Node",
@@ -1360,7 +1318,8 @@
           "node",
           "encryption_key",
           "signing_key",
-          "certificate"
+          "certificate",
+          "member_token"
         ],
         "title": "SiteListNode",
         "type": "object"
@@ -1468,6 +1427,7 @@
         "description": "GET /studies/{id}: the versions and each node's approval",
         "properties": {
           "study_id": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Id",
             "type": "string"
           },
@@ -1584,6 +1544,8 @@
             "$ref": "#/components/schemas/Signature"
           },
           "study_id": {
+            "description": "The study's id: a SHA-256 digest of its content, the same in every version.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Study Id",
             "type": "string"
           },
@@ -2225,6 +2187,7 @@
             "name": "study_id",
             "required": true,
             "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Study Id",
               "type": "string"
             }
@@ -2287,6 +2250,7 @@
             "name": "study_id",
             "required": true,
             "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Study Id",
               "type": "string"
             }
@@ -2960,62 +2924,6 @@
         ]
       }
     },
-    "/api/v1/me/keys": {
-      "put": {
-        "operationId": "register_keys_api_v1_me_keys_put",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/KeyRegistration"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Member"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No valid ID token."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The request is not valid."
-          }
-        },
-        "security": [
-          {
-            "IdToken": []
-          }
-        ],
-        "summary": "Register the caller's signing key and result key",
-        "tags": [
-          "researcher"
-        ]
-      }
-    },
     "/api/v1/sites": {
       "get": {
         "operationId": "list_sites_api_v1_sites_get",
@@ -3131,6 +3039,7 @@
             "name": "study_id",
             "required": true,
             "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Study Id",
               "type": "string"
             }
@@ -3188,6 +3097,7 @@
             "name": "study_id",
             "required": true,
             "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Study Id",
               "type": "string"
             }
@@ -3255,6 +3165,7 @@
             "name": "study_id",
             "required": true,
             "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Study Id",
               "type": "string"
             }
@@ -3323,6 +3234,7 @@
             "name": "study_id",
             "required": true,
             "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Study Id",
               "type": "string"
             }
@@ -3409,6 +3321,7 @@
             "name": "study_id",
             "required": true,
             "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Study Id",
               "type": "string"
             }
@@ -3468,6 +3381,7 @@
             "name": "study_id",
             "required": true,
             "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Study Id",
               "type": "string"
             }
@@ -3535,6 +3449,7 @@
             "name": "study_id",
             "required": true,
             "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Study Id",
               "type": "string"
             }
