@@ -80,19 +80,13 @@ SITE_LIST = b"""{
   "expires_at": "2027-01-01T00:00:00Z",
   "nodes": [
     {"node": "biodata-pt", "encryption_key": "age1qz3f...", "signing_key": "MCowBQYDK2VwAyEA...",
-     "certificate": "sha256:5b1e..."},
+     "certificate": "sha256:5b1e...", "member_token": "request",
+     "member_token_scope": "openid ga4gh_passport_v1"},
     {"node": "ifb-fr", "encryption_key": "age1x9wn...", "signing_key": "MCowBQYDK2VwAyEA...",
-     "certificate": "sha256:c07d..."},
+     "certificate": "sha256:c07d...", "member_token": "none"},
     {"node": "nottingham", "encryption_key": "age1m4tk...", "signing_key": "MCowBQYDK2VwAyEA...",
-     "certificate": "sha256:9a62..."}
-  ],
-  "ls_login_keys": [
-    {"jwk": {"kty": "RSA", "kid": "2026-04", "alg": "RS256", "use": "sig", "n": "0vx7agoe...",
-             "e": "AQAB"},
-     "published_from": "2026-04-01T00:00:00Z", "published_until": "2026-10-01T00:00:00Z"},
-    {"jwk": {"kty": "RSA", "kid": "2026-10", "alg": "RS256", "use": "sig", "n": "xjlCRBqk...",
-             "e": "AQAB"},
-     "published_from": "2026-10-01T00:00:00Z"}
+     "certificate": "sha256:9a62...", "member_token": "own",
+     "member_token_scope": "openid offline_access ga4gh_passport_v1"}
   ]
 }
 """

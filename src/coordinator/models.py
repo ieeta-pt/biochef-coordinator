@@ -583,7 +583,7 @@ class SiteStatus(BaseModel):
 
 
 class SiteListNode(BaseModel):
-    """One node on the site list, with its keys"""
+    """One node on the site list: its keys, and whether requests to it carry the member's token"""
 
     node: str
     encryption_key: str = Field(
@@ -598,15 +598,16 @@ class SiteListNode(BaseModel):
         description="sha256: and the SHA-256, in lowercase hex, of the node's client certificate "
         "in DER."
     )
-
-
-class LsLoginKey(BaseModel):
-    """A key LS Login signs ID tokens with, now or in the past"""
-
-    jwk: dict[str, Any] = Field(description="The public key as LS Login published it, with kid.")
-    published_from: datetime = Field(description="When LS Login started publishing it.")
-    published_until: datetime | None = Field(
-        None, description="When LS Login stopped publishing it. Absent while it still does."
+    member_token: Literal["none", "request", "own"] = Field(
+        description="How the node uses the member's token: none, it takes no token; request, a "
+        "fresh access token sealed beside each request, used for that run only; own, the node "
+        "exchanges it for its own refresh token. The editor reads it to know whether to seal a "
+        "token for this node."
+    )
+    member_token_scope: str | None = Field(
+        None,
+        description='Only outside none: the scope the token needs, for example "openid '
+        'ga4gh_passport_v1".',
     )
 
 
@@ -616,11 +617,6 @@ class SiteList(BaseModel):
     version: int = Field(description="Increases with every new list.")
     expires_at: datetime = Field(description="ISO 8601, with its zone.")
     nodes: list[SiteListNode]
-    ls_login_keys: list[LsLoginKey] = Field(
-        description="The history of LS Login's signing keys. A node checks each member's "
-        "binding_token against it, so the token can still be checked after LS Login rotates "
-        "its keys."
-    )
 
 
 class AgentInfo(BaseModel):
