@@ -164,6 +164,14 @@ def test_a_node_gets_only_its_own_sealed_token_and_it_hashes_to_the_acceptance()
         assert tokens == {"biodata-pt": "sha256:" + hashlib.sha256(raw).hexdigest()}
 
 
+def test_a_polled_task_carries_the_sealed_token_its_request_names():
+    tasks = client.post(f"{A}/poll", json=POLL).json()["tasks"]
+    assert tasks
+    for item in tasks:
+        raw = base64.b64decode(item["sealed_token"]["ciphertext"])
+        assert item["job_request"]["token_digest"] == "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
 @pytest.mark.parametrize(
     "changes",
     [{}, {"licenses": {"biodata-pt": [{"id": 7, "digest": "sha256:" + "ab" * 32}]}}],
