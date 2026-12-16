@@ -29,3 +29,12 @@ class Settings(BaseSettings):
         if not url.startswith(ASYNC_DRIVER):
             raise ValueError(f"must start with {ASYNC_DRIVER}")
         return url
+
+    oidc_issuers: list[str] = Field(
+        default=["https://login.aai.lifescience-ri.eu/oidc/"],
+        description="The identity providers whose ID tokens the researcher API accepts, by "
+        "issuer, as a JSON list. LS Login by default.",
+    )
+    oidc_audience: str = Field(
+        description="The editor's client id at those providers: the aud of the ID tokens.",
+    )

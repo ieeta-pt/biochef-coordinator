@@ -21,7 +21,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Settings are read when the app starts, not on import, so exporting the
     # OpenAPI document needs no configuration. pool_pre_ping replaces a
     # connection the database dropped (after a restart, say) before it is used.
-    app.state.engine = create_async_engine(Settings().database_url, pool_pre_ping=True)
+    app.state.settings = Settings()
+    app.state.engine = create_async_engine(app.state.settings.database_url, pool_pre_ping=True)
     yield
     await app.state.engine.dispose()
 
