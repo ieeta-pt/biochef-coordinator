@@ -822,6 +822,7 @@ class Approval(Signed):
 
 RefusalReason = Literal[
     "bad_signature",
+    "key_not_listed",
     "wrong_node",
     "study_not_approved",
     "workflow_not_approved",
@@ -857,7 +858,11 @@ class RequestRefusal(NodeDecision):
     action: Literal["refuse"]
     subject_hash: None = Field(description="Always null: a request has no digest here.")
     reason: RefusalReason = Field(
-        description="The first check that failed. Check 10 tells three cases apart, because "
+        description="The first check that failed. Check 1 tells two cases apart: "
+        "bad_signature, the signature does not verify; key_not_listed, the signature is valid "
+        "and a newer version of the study took the member out or replaced their signing key or "
+        "their result key, so sending the same request again does not help. "
+        "Check 10 tells three cases apart, because "
         "each asks something different of the member: token_invalid, the request's token "
         "could not be used (missing, expired while the request waited, not theirs, or refused "
         "by LS Login), so the member sends the request again; access_revoked, access approved "
