@@ -1,0 +1,7 @@
+# Only what coordinator.Dockerfile copies is needed; keep the rest, and secrets
+# above all, out of the build context, which is the root of the repository.
+.git/
+.venv/
+.env
+**/__pycache__/
+.ruff_cache/
