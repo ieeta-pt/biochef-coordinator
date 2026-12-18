@@ -4,9 +4,10 @@ __pycache__/
 .venv/
 dist/
 
-# Local settings and secrets. Copy example.env to .env instead.
+# Local settings and secrets. Copy .env.example to .env instead.
 .env
 .env.*
+!.env.example
 *.pem
 *.key
 

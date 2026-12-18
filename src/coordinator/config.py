@@ -1,6 +1,6 @@
 """Settings, read from the environment or from a .env file.
 
-Every variable starts with COORDINATOR_. example.env lists them.
+Every variable starts with COORDINATOR_. .env.example lists them.
 """
 
 from pydantic import Field, field_validator

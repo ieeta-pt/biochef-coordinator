@@ -1,0 +1,48 @@
+# Postgres and the coordinator, for development. Copy .env.example to .env at the
+# root of the repository first, then from there:
+#
+#   docker compose --env-file .env -f infra/docker/compose.yaml up --build
+#       everything, on http://localhost:8000
+#   docker compose --env-file .env -f infra/docker/compose.yaml up -d db
+#       only Postgres, to run the service with uv
+
+# Not biochef-coordinator: `make up` in biochef-infra already has a container named
+# biochef-coordinator-db-1, so the two could not run at once. The database's
+# volume has a name of its own, so it stays.
+name: biochef-coordinator-dev
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?copy .env.example to .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
+      POSTGRES_DB: ${POSTGRES_DB:?copy .env.example to .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # Postgres 18 images keep their data under /var/lib/postgresql.
+      - coordinator-db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  coordinator:
+    build:
+      context: ../..
+      dockerfile: infra/docker/dockerfile/coordinator.Dockerfile
+    environment:
+      COORDINATOR_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      COORDINATOR_OIDC_ISSUERS: ${COORDINATOR_OIDC_ISSUERS:?copy .env.example to .env}
+      COORDINATOR_OIDC_AUDIENCE: ${COORDINATOR_OIDC_AUDIENCE:?copy .env.example to .env}
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  coordinator-db:
+    name: coordinator-db
