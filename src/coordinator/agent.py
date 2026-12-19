@@ -1,220 +1,72 @@
-"""The agent-facing API, with mock responses.
+"""The agent-facing API.
 
-Every operation answers with fixed example data. Nothing is checked or stored yet.
+A node is known by its certificate, and sees only its own tasks. Its study documents come
+from the studies registry as they are, and its signed decisions go there.
 """
 
 import base64
 import hashlib
-import json
-from datetime import UTC, datetime, timedelta
+import re
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 
+from coordinator import jobs
 from coordinator.models import (
-    Acceptance,
     Approval,
-    ControlMessage,
     Digest,
-    Lease,
+    Joining,
     NewAcceptance,
     NodeAcceptance,
     PartialCommit,
     PendingApproval,
     PollRequest,
     PollResponse,
-    SealedToken,
     SiteList,
     StudyVersion,
+    StudyVersionNumber,
     TaskDecision,
-    TaskEnvelope,
     TaskEvent,
     Workflow,
 )
 from coordinator.problems import INVALID_REQUEST, Problem
-from coordinator.researcher import WORKFLOW
+from coordinator.sites import NOT_A_NODE, CurrentNode, CurrentSiteList, current_node
+from coordinator.studies import Studies, registry
 
-router = APIRouter(prefix="/api/agent/v1", tags=["agent"], responses=INVALID_REQUEST)
+router = APIRouter(
+    prefix="/api/agent/v1",
+    tags=["agent"],
+    responses=INVALID_REQUEST | NOT_A_NODE,
+    dependencies=[Depends(current_node)],
+)
 
+Registry = Annotated[Studies, Depends(registry)]
 
-def current_node() -> str:
-    """The calling node. Fixed for now; it will come from the client certificate."""
-    return "biodata-pt"
+CONTENT_DIGEST = re.compile(r"sha-256=:([A-Za-z0-9+/]{43}=):")
 
-
-CurrentNode = Annotated[str, Depends(current_node)]
-
-
-STUDY_ID = "sha256:5d1f" + "0" * 60
-STUDY_DIGEST = "sha256:9f2c" + "0" * 60
-WORKFLOW_DIGEST = "sha256:41ab" + "0" * 60
-# The agent's default interval (BIOCHEF_COORDINATOR_POLL_SECONDS).
-POLL_INTERVAL_S = 30
-LEASE_S = 3 * POLL_INTERVAL_S
-
-# Synthetic member keys. m-01's are the test vector in biochef-infra docs/identity.md.
-MEMBER_KEYS = {
-    "m-01": {
-        "signing_key": {
-            "kty": "EC",
-            "crv": "P-256",
-            "x": "AO1cfutKPq_Pj_qgqcxF6mw7pf0zvS0bOTf3G-GON1s",
-            "y": "HjpzF_k9FmBSD7iiJq3QrtNRFM_uF0xVckpsACGAf38",
-        },
-        "result_key": "age1vpw3jerf7764tnxv0jvwg9umcmstqf2zxwvezp4xpeetjxwsgsdsesfryj",
-    },
-    "m-02": {
-        "signing_key": {
-            "kty": "EC",
-            "crv": "P-256",
-            "x": "MCkhgR_EhFA02uM0Ypg4Jd1s6uFdNQn03y5o6659Trs",
-            "y": "-dzFB0Tpy3oYOp1E8NiDxoEjrG38n6BwNuxpNKYwbXI",
-        },
-        "result_key": "age1pc6dxh9vdwmrw28knpnde34c7ja5cfqhtlyl69x53t9exe2g7f0qcva2nn",
-    },
-}
-
-# The site list as the federation signed it. The coordinator sends these bytes
-# as they are: the signature covers them, so parsing and writing the document
-# again would break it.
-SITE_LIST = b"""{
-  "version": 15,
-  "expires_at": "2027-01-01T00:00:00Z",
-  "nodes": [
-    {"node": "biodata-pt", "encryption_key": "age1qz3f...", "signing_key": "MCowBQYDK2VwAyEA...",
-     "certificate": "sha256:5b1e...", "member_token": "request",
-     "member_token_scope": "openid ga4gh_passport_v1"},
-    {"node": "ifb-fr", "encryption_key": "age1x9wn...", "signing_key": "MCowBQYDK2VwAyEA...",
-     "certificate": "sha256:c07d...", "member_token": "none"},
-    {"node": "nottingham", "encryption_key": "age1m4tk...", "signing_key": "MCowBQYDK2VwAyEA...",
-     "certificate": "sha256:9a62...", "member_token": "own",
-     "member_token_scope": "openid offline_access ga4gh_passport_v1"}
-  ]
-}
-"""
-SITE_LIST_SIGNATURE = "7vE1qDk3..."
-SIGNATURE = "bobNhux-wvGPdvB6n0CSs1b_L6OUorYQozoK5wNb0AHoC-kTP8lx_H2lse3WApBvbgvNUxk3sGAUckbypHT0Vw"
-# Read from the bytes, so a poll never names a version the list does not have.
-SITE_LIST_VERSION: int = json.loads(SITE_LIST)["version"]
-
-# For every call under /tasks/{task_id}/attempts/{attempt}. The same answer for
-# all three cases, so a node cannot learn whether another node's task exists.
+# For every call under /tasks/{task_id}/attempts/{attempt}. The same answer for every case,
+# so a node cannot learn whether another node's task exists.
 TASK_NOT_FOUND = {
     404: {
         "model": Problem,
-        "description": "Not a task of the calling node, not its current attempt, or the "
-        "attempt's lease is no longer valid. An attempt has one lease at a time, so the path "
-        "names it.",
+        "description": "Not a task handed to the calling node, not its current attempt, or the "
+        "coordinator gave the attempt up.",
     }
 }
 
 # For what a node fetches to approve. The same answer whether it exists or not, as above.
 NOT_FOR_THIS_NODE = {
-    404: {
-        "model": Problem,
-        "description": "Not pending at the calling node, nor approved by it.",
-    }
+    404: {"model": Problem, "description": "No study version that names the calling node has it."}
 }
 
 
-def study_version(study_id: Digest, version: int) -> StudyVersion:
-    def member(member: str, ls_aai_id: str) -> dict:
-        return {
-            "member": member,
-            "ls_aai_id": ls_aai_id,
-            **MEMBER_KEYS[member],
-            "binding_token": "eyJhbGciOiJSUzI1NiIs...",
-        }
-
-    return StudyVersion.model_validate(
-        {
-            "study_id": study_id,
-            "version": version,
-            **({"previous_digest": "sha256:1c7e" + "0" * 60} if version > 1 else {}),
-            "goal": "Allele frequencies of variant X in three cohorts",
-            "members": [
-                member("m-01", "a1b2c3...@lifescience-ri.eu"),
-                member("m-02", "d4e5f6...@lifescience-ri.eu"),
-                {"member": "m-03", "result_key": MEMBER_KEYS["m-02"]["result_key"]},
-            ],
-            "nodes": [
-                {
-                    "node": "biodata-pt",
-                    "encryption_key": "sha256:3f9a" + "0" * 60,
-                    "datasets": ["EGAD00001001234"],
-                },
-                {
-                    "node": "ifb-fr",
-                    "encryption_key": "sha256:77c0" + "0" * 60,
-                    "datasets": ["EGAD00001005678"],
-                },
-                {
-                    "node": "nottingham",
-                    "encryption_key": "sha256:b812" + "0" * 60,
-                    "datasets": ["EGAD00001009012"],
-                },
-            ],
-            "output_rules": {
-                "aggregates_only": True,
-                "min_count": 10,
-                "types": ["tsv", "txt"],
-                "max_bytes": 1048576,
-            },
-            "result_recipients": "submitter",
-            "ends_at": "2027-06-30T00:00:00Z",
-            "proposer": "m-01",
-            "signature": {"alg": "ES256", "sig": SIGNATURE},
-        }
-    )
+def as_signed(model: type, description: str) -> dict:
+    """A 200 whose body goes out as the studies registry sent it."""
+    return {200: {"model": model, "description": description}}
 
 
-# A sealed token is opaque to the coordinator: any age ciphertext, here a short fake one.
-SEALED_TOKEN = SealedToken(
-    enc="age-x25519", ciphertext=base64.b64encode(b"age-encryption.org/v1\n-> X25519 ...").decode()
-)
-SEALED_TOKEN_DIGEST = (
-    "sha256:" + hashlib.sha256(base64.b64decode(SEALED_TOKEN.ciphertext)).hexdigest()
-)
-
-
-def acceptance(study_id: Digest, version: int, member: str, node: str) -> Acceptance:
-    return Acceptance.model_validate(
-        {
-            "study_id": study_id,
-            "version": version,
-            "digest": STUDY_DIGEST,
-            "member": member,
-            "sealed_tokens": {node: SEALED_TOKEN_DIGEST},
-            "at": "2026-11-29T10:00:00Z",
-            "signature": {"alg": "ES256", "sig": SIGNATURE},
-        }
-    )
-
-
-def task_for(node: str, now: datetime) -> TaskEnvelope:
-    return TaskEnvelope.model_validate(
-        {
-            "task_id": "tk_7a3d...",
-            "attempt": 1,
-            "lease_id": "ls_41c2...",
-            "job_request": {
-                "request_id": "rq_5b8e...",
-                "study_id": STUDY_ID,
-                "study_version": 3,
-                "study_digest": STUDY_DIGEST,
-                "workflow_digest": WORKFLOW_DIGEST,
-                "member": "m-02",
-                "node": node,
-                "datasets": ["EGAD00001001234"],
-                "not_after": f"{now + timedelta(days=7):%Y-%m-%dT%H:%M:%SZ}",
-                "payload_digest": "sha256:77d1" + "0" * 60,
-                "token_digest": SEALED_TOKEN_DIGEST,
-            },
-            "signature": {"alg": "ES256", "sig": SIGNATURE},
-            "payload": {"enc": "age-x25519", "ciphertext": "YWdlLWVuY3J5cHRpb24..."},
-            "sealed_token": SEALED_TOKEN.model_dump(),
-        }
-    )
+def passed_on(body: bytes) -> Response:
+    return Response(body, media_type="application/json")
 
 
 @router.get(
@@ -233,11 +85,11 @@ def task_for(node: str, now: datetime) -> TaskEnvelope:
         }
     },
 )
-async def get_site_list() -> Response:
+async def get_site_list(sites: CurrentSiteList) -> Response:
     return Response(
-        SITE_LIST,
+        sites.raw,
         media_type="application/json",
-        headers={"BioChef-Signature": SITE_LIST_SIGNATURE},
+        headers={"BioChef-Signature": sites.signature},
     )
 
 
@@ -246,107 +98,121 @@ async def get_site_list() -> Response:
     summary="Heartbeat: states and capacity go up; tasks, approvals and control messages come down",
     response_model_exclude_unset=True,
 )
-async def poll(body: PollRequest, node: CurrentNode) -> PollResponse:
-    now = datetime.now(UTC).replace(microsecond=0)
-    capacity = body.capacity
+async def poll(
+    body: PollRequest,
+    node: CurrentNode,
+    sites: CurrentSiteList,
+    request: Request,
+    studies: Registry,
+) -> PollResponse:
+    """A task the node lists in active stays its own, even when its lease has run out. One it
+    accepted and leaves out of several polls in a row, with no result, has failed. While the
+    studies registry does not answer, tasks go on and nothing waits for approval."""
+    settings = request.app.state.settings
+    try:
+        waiting = await studies.pending(node)
+    except HTTPException:
+        waiting = {"pending_approvals": [], "acceptances": []}
+    # Last, so that a task counts as handed out only when the answer is about to leave.
+    async with request.app.state.sessions.begin() as session:
+        leases, tasks, control = await jobs.poll(session, node, body, settings)
+    # A node fetches all the acceptances of a version at once, so one entry is enough.
+    acceptances = {(a["study_id"], a["version"]): a for a in waiting["acceptances"]}
     return PollResponse(
-        server_time=now,
-        site_list_version=SITE_LIST_VERSION,
-        next_poll_after_s=POLL_INTERVAL_S,
-        leases=[
-            Lease(lease_id=t.lease_id, expires_at=now + timedelta(seconds=LEASE_S), valid=True)
-            for t in body.active
-        ],
-        tasks=[task_for(node, now)] if capacity.accepting and capacity.slots_free > 0 else [],
-        pending_approvals=[
-            PendingApproval(
-                kind="study", study_id=STUDY_ID, version=4, digest="sha256:e07b" + "0" * 60
-            ),
-            PendingApproval(kind="workflow", study_id=STUDY_ID, version=3, digest=WORKFLOW_DIGEST),
-        ],
-        acceptances=[NewAcceptance(study_id=STUDY_ID, version=3, member="m-02")],
-        control=[ControlMessage(type="cancel", task_id="tk_6ff0...", attempt=1)],
+        server_time=jobs.now().replace(microsecond=0),
+        site_list_version=sites.version,
+        next_poll_after_s=settings.poll_interval_seconds,
+        leases=leases,
+        tasks=tasks,
+        pending_approvals=[PendingApproval(**item) for item in waiting["pending_approvals"]],
+        acceptances=[NewAcceptance(**item) for item in acceptances.values()],
+        control=control,
     )
 
 
 @router.get(
     "/studies/{study_id}/versions/{version}",
-    summary="A study version waiting for this node's approval",
-    responses=NOT_FOR_THIS_NODE,
-    response_model_exclude_unset=True,
+    summary="A study version that names this node",
+    responses=NOT_FOR_THIS_NODE | as_signed(StudyVersion, "As its proposer signed it."),
 )
-async def get_study_version(study_id: Digest, version: int, node: CurrentNode) -> StudyVersion:
-    """Only for the nodes the version names."""
-    return study_version(study_id, version)
+async def get_study_version(
+    study_id: Digest, version: StudyVersionNumber, node: CurrentNode, studies: Registry
+) -> Response:
+    return passed_on(await studies.version(node, study_id, version))
+
+
+@router.get(
+    "/studies/{study_id}/versions/{version}/joining",
+    summary="The study's draft and the join requests its proposer accepted",
+    responses=NOT_FOR_THIS_NODE | as_signed(Joining, "Each as the person signed it."),
+)
+async def get_joining(
+    study_id: Digest, version: StudyVersionNumber, node: CurrentNode, studies: Registry
+) -> Response:
+    """The node recomputes the study's id from the draft, and checks that each member other
+    than the proposer asked to join with the keys the version lists."""
+    return passed_on(await studies.joining(node, study_id, version))
 
 
 @router.get(
     "/studies/{study_id}/versions/{version}/acceptances",
-    summary="The members' acceptances of a study version, each with this node's sealed token",
-    responses=NOT_FOR_THIS_NODE,
-    response_model_exclude_unset=True,
+    summary="The members' acceptances of a study version",
+    responses=NOT_FOR_THIS_NODE | as_signed(list[NodeAcceptance], "Each as the member signed it."),
 )
 async def list_acceptances(
-    study_id: Digest, version: int, node: CurrentNode
-) -> list[NodeAcceptance]:
-    """Only acceptances that name the calling node, and only its own sealed token. The node
-    checks each acceptance's signature with the member's signing key in the study version,
-    and the token against its hash, before it opens the token."""
-    return [
-        NodeAcceptance(
-            acceptance=acceptance(study_id, version, member, node), sealed_token=SEALED_TOKEN
-        )
-        for member in ["m-01", "m-02"]
-    ]
+    study_id: Digest, version: StudyVersionNumber, node: CurrentNode, studies: Registry
+) -> Response:
+    """Every member's, those who only receive results too, and only the calling node's own
+    sealed token where there is one. The node checks each acceptance's signature with the
+    member's signing key, and a token against its hash, before it opens it."""
+    return passed_on(await studies.acceptances(node, study_id, version))
 
 
 @router.get(
     "/workflows/{digest}",
     summary="A workflow waiting for this node's approval",
-    responses=NOT_FOR_THIS_NODE,
-    response_model_exclude_unset=True,
+    responses=NOT_FOR_THIS_NODE | as_signed(Workflow, "As the member added it."),
 )
-async def get_workflow(digest: str, node: CurrentNode) -> Workflow:
+async def get_workflow(digest: Digest, node: CurrentNode, studies: Registry) -> Response:
     """Only for the nodes of a study version the workflow was added to."""
-    return WORKFLOW
+    return passed_on(await studies.workflow(node, digest))
 
 
 @router.post(
     "/approvals",
     status_code=204,
     responses={
+        404: {"model": Problem, "description": "Its subject is not before the calling node."},
         409: {
             "model": Problem,
             "description": "This node already sent a different decision under this decision_id.",
-        }
+        },
     },
     summary="A data manager's signed approval, refusal or withdrawal",
 )
-async def post_approval(approval: Approval) -> None:
-    """The coordinator knows a decision by the calling node and its decision_id. The agent
-    sends a decision again when it cannot tell whether it arrived: one already held
-    gets the same answer and is not stored twice. A different decision under a
-    decision_id already held is refused, and the one held stays. The signature is
-    checked against the calling node's signing key on the site list, and decision.node
-    must be that node."""
+async def post_approval(approval: Approval, node: CurrentNode, studies: Registry) -> None:
+    """The studies registry checks the signature with the node's key on the site list and
+    keeps the decision. 204 means it has it: the agent sends a decision again when it cannot
+    tell, and one already held changes nothing."""
+    if approval.decision.node != node:
+        raise HTTPException(422, "The decision is another node's.")
+    await studies.decide(approval.model_dump(mode="json", by_alias=True, exclude_unset=True))
 
 
 @router.post(
     "/tasks/{task_id}/attempts/{attempt}/decision",
     status_code=204,
     responses=TASK_NOT_FOUND
-    | {
-        409: {
-            "model": Problem,
-            "description": "This attempt already has a different verdict, or this node "
-            "already sent a different decision under the refusal's decision_id.",
-        }
-    },
+    | {409: {"model": Problem, "description": "This attempt already has a different verdict."}},
     summary="Accept or refuse a delivered task after the local checks",
 )
-async def post_task_decision(task_id: str, attempt: int, decision: TaskDecision) -> None:
-    """A refusal is final for that request at that node: the same request delivered again
-    gets the same refusal. The same verdict sent again changes nothing."""
+async def post_task_decision(
+    task_id: str, attempt: int, decision: TaskDecision, node: CurrentNode, request: Request
+) -> None:
+    """A refusal is final for that request at that node, and ends the task. The same verdict
+    sent again changes nothing."""
+    async with request.app.state.sessions.begin() as session:
+        await jobs.decide(session, node, task_id, attempt, decision)
 
 
 @router.post(
@@ -355,15 +221,27 @@ async def post_task_decision(task_id: str, attempt: int, decision: TaskDecision)
     responses=TASK_NOT_FOUND,
     summary="Report a state change at once instead of on the next poll",
 )
-async def post_task_event(task_id: str, attempt: int, event: TaskEvent) -> None:
-    """The same state also arrives in the next poll, so a lost event only costs delay."""
+async def post_task_event(
+    task_id: str, attempt: int, event: TaskEvent, node: CurrentNode, request: Request
+) -> None:
+    """The same state also arrives in the next poll, so a lost event only costs delay. An
+    event whose seq is not newer than the last one changes nothing."""
+    async with request.app.state.sessions.begin() as session:
+        await jobs.event(session, node, task_id, attempt, event)
 
 
 @router.put(
     "/tasks/{task_id}/attempts/{attempt}/partial",
     status_code=204,
     responses=TASK_NOT_FOUND
-    | {409: {"model": Problem, "description": "Different bytes were already uploaded."}},
+    | {
+        400: {"model": Problem, "description": "The body is not what Content-Digest names."},
+        409: {
+            "model": Problem,
+            "description": "Different bytes were already uploaded, or the job was canceled.",
+        },
+        422: {"model": Problem, "description": "Larger than the coordinator takes: final."},
+    },
     summary="Upload the encrypted partial",
     openapi_extra={
         "requestBody": {
@@ -384,9 +262,30 @@ async def put_partial(
             description="sha-256=:<base64 of the body's SHA-256>: (RFC 9530)",
         ),
     ],
+    node: CurrentNode,
+    request: Request,
 ) -> None:
-    """The age ciphertext in its binary form. The coordinator checks the lease and
-    Content-Digest. Uploading the same bytes again changes nothing."""
+    """The age ciphertext in its binary form. Uploading the same bytes again changes
+    nothing."""
+    sessions = request.app.state.sessions
+    async with sessions.begin() as session:
+        await jobs.may_upload(session, node, task_id, attempt)
+    limit = request.app.state.settings.max_partial_bytes
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > limit:
+            async with sessions.begin() as session:
+                await jobs.too_large(session, node, task_id, attempt)
+            raise HTTPException(422, f"A partial has at most {limit} bytes.")
+    digest = hashlib.sha256(data)
+    named = CONTENT_DIGEST.fullmatch(content_digest.strip())
+    if named is None or base64.b64decode(named[1]) != digest.digest():
+        raise HTTPException(400, "The body is not what Content-Digest names.")
+    async with sessions.begin() as session:
+        await jobs.upload(
+            session, node, task_id, attempt, bytes(data), "sha256:" + digest.hexdigest()
+        )
 
 
 @router.post(
@@ -395,17 +294,20 @@ async def put_partial(
     | {
         409: {
             "model": Problem,
-            "description": "Released, but nothing was uploaded, or the upload is not the "
-            "ciphertext_digest and ciphertext_size the statement names.",
+            "description": "Released, but what was uploaded is not the ciphertext_digest and "
+            "ciphertext_size the statement names; or the job was canceled.",
         }
     },
     summary="Commit the partial with the node's signed statement",
     response_model_exclude_unset=True,
 )
-async def commit_partial(task_id: str, attempt: int, commit: PartialCommit) -> PartialCommit:
+async def commit_partial(
+    task_id: str, attempt: int, commit: PartialCommit, node: CurrentNode, request: Request
+) -> PartialCommit:
     """The coordinator makes the partial available to the study's result recipients.
     A released partial is committed after its upload, which must hash to the
     statement's ciphertext_digest. A repeated commit returns the stored one. A result
     withheld at barrier 1 is committed as withheld, with no upload, no subject and no
     ciphertext digest, so the job can finish."""
-    return commit
+    async with request.app.state.sessions.begin() as session:
+        return await jobs.commit(session, node, task_id, attempt, commit)

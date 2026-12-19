@@ -28,13 +28,15 @@ exactly as the site list writes it. For an age key, that is its recipient string
 
 # Limits on what a member sends, so that the coordinator never stores an unbounded document.
 MAX_ID_CHARS = 64
-"""A member's id or a node's name: short opaque values such as m-02 or biodata-pt."""
+"""A member's id or a node's name: short opaque values such as m-02 or node-a."""
 MAX_NODES = 64
 """Nodes one acceptance names: well above the size of the federation."""
 MAX_LICENSES = 32
 """REMS licenses the member accepts at one node: a resource and its workflow carry a few."""
 MAX_SEALED_TOKEN_CHARS = 16_384
 """A sealed token in base64, about 12 KiB: a token and age's header take 1 to 2 KiB."""
+MAX_DATASETS = 256
+"""Datasets one request names at its node."""
 MAX_PAYLOAD_CHARS = 1_048_576
 """An encrypted payload in base64, about 768 KiB: a workflow names its tools by digest, so it
 is small. Tasks reach the agent inside a poll, and the agent reads at most 8 MiB of one."""
@@ -42,8 +44,17 @@ is small. Tasks reach the agent inside a poll, and the agent reads at most 8 MiB
 MemberId = Annotated[str, StringConstraints(max_length=MAX_ID_CHARS)]
 """A member's id in the study, an opaque value such as m-02."""
 
-NodeName = Annotated[str, StringConstraints(max_length=MAX_ID_CHARS)]
+NodeName = Annotated[
+    str, StringConstraints(max_length=MAX_ID_CHARS, pattern=r"^[^\x00-\x1f\x7f]+$")
+]
 """A node's name, as the site list writes it."""
+
+StudyVersionNumber = Annotated[int, Field(ge=1, le=2**31 - 1)]
+"""A study's versions are numbered from 1."""
+
+RequestId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,128}$")]
+"""What the member names a request. A node uses it in file names and paths, so it takes no
+other characters (the agent's node/requests.py)."""
 
 
 def _says_its_zone(value: str) -> str:
@@ -164,6 +175,7 @@ class Signature(Signed):
     alg: Literal["ES256"]
     key: str | None = Field(
         None,
+        max_length=512,
         description="Informative only: the node checks the signature with the signing key "
         "the study version lists for member.",
     )
@@ -253,15 +265,13 @@ NodeLicenses = Annotated[list[AcceptedLicense], Field(max_length=MAX_LICENSES)]
 class Acceptance(Signed):
     """A member's acceptance of a study version, signed with their signing key.
 
-    A member runs jobs at a node only once that node has their acceptance and the token it
-    names. A later acceptance by the same member replaces the earlier one, for example
-    after a token was revoked; nodes keep the one with the latest at.
+    Every member signs one, those who only receive results too, and each node files the
+    member's REMS application once it has it. A later acceptance by the same member replaces
+    the earlier one; nodes keep the one with the latest at.
 
-    An acceptance is tied to one version's digest, so a new version means every member who
-    runs jobs accepts again, with new tokens, and each node files new REMS applications. A
-    node revokes the tokens of a version that can no longer run there (replaced, withdrawn
-    or refused) once its decision has left the node. Still open: which changes to a study
-    need the data access committees again.
+    An acceptance is tied to one version's digest, so a new version means every member
+    accepts again, and each node files new REMS applications. Still open: which changes to a
+    study need the data access committees again.
 
     Its member, nodes, licenses and tokens have upper limits (MAX_ID_CHARS and the rest), so
     that the coordinator never stores an unbounded acceptance.
@@ -272,10 +282,11 @@ class Acceptance(Signed):
     digest: Digest = Field(description="The study version's digest.")
     member: MemberId
     sealed_tokens: dict[NodeName, Digest] = Field(
-        min_length=1,
+        default={},
         max_length=MAX_NODES,
         description="Per node, the SHA-256 of the sealed token in its binary form. Only "
-        "nodes the study version names.",
+        "nodes the study version names. Usually empty: a node gets the member's token with "
+        "each job request, and a member who only receives results has none to seal.",
     )
     licenses: dict[NodeName, NodeLicenses] = Field(
         default={},
@@ -283,16 +294,14 @@ class Acceptance(Signed):
         description="Per node, the REMS licenses the member accepts there, as the editor "
         "showed them. A node accepts in REMS only the licenses named here, so a member is "
         "never bound by terms they did not see. License ids belong to each node's REMS. "
-        "Where the editor reads the licenses from is still open. Only nodes in "
-        "sealed_tokens.",
+        "Where the editor reads the licenses from is still open. Only nodes the study version "
+        "names.",
     )
     at: Timestamp
     signature: Signature
 
     @model_validator(mode="after")
-    def _licenses_for_named_nodes_once_each(self) -> Self:
-        if not set(self.licenses) <= set(self.sealed_tokens):
-            raise ValueError("licenses only for nodes the acceptance has a sealed token for")
+    def _each_license_once(self) -> Self:
         for node, licenses in self.licenses.items():
             ids = [license.id for license in licenses]
             if len(set(ids)) != len(ids):
@@ -300,58 +309,57 @@ class Acceptance(Signed):
         return self
 
 
-def _tokens_match(acceptance: Acceptance, tokens: dict[str, SealedToken]) -> None:
-    for node, token in tokens.items():
-        if acceptance.sealed_tokens.get(node) != _sha256_of_base64(token.ciphertext):
-            raise ValueError(f"the sealed token for {node} is not the one the acceptance names")
-
-
-class AcceptanceSubmission(BaseModel):
-    """POST /studies/{id}/versions/{v}/acceptances: the acceptance and every token it names"""
-
-    acceptance: Acceptance
-    sealed_tokens: dict[NodeName, SealedToken] = Field(max_length=MAX_NODES)
-
-    @model_validator(mode="after")
-    def _one_token_per_node_named(self) -> Self:
-        if set(self.sealed_tokens) != set(self.acceptance.sealed_tokens):
-            raise ValueError("one sealed token for each node the acceptance names")
-        _tokens_match(self.acceptance, self.sealed_tokens)
-        return self
-
-
 class NodeAcceptance(BaseModel):
-    """An acceptance as one node gets it, with only that node's sealed token"""
+    """An acceptance as one node gets it, with that node's sealed token if it names one"""
 
     acceptance: Acceptance
-    sealed_token: SealedToken
+    sealed_token: SealedToken | None = None
 
 
-class NodeApproval(BaseModel):
-    """Where one node stands on a study version or a workflow.
+class MemberLogin(Signed):
+    """Who someone is at LS Login, and their keys, tied together by the binding token"""
 
-    A node approves one version of a study at a time. Approving a newer version makes
-    the one it replaces superseded, with that version's workflows, and so does any
-    older version still pending there: it can no longer be approved. A node signs no
-    decision for a version it only skipped.
-    """
-
-    node: str
-    decision: Literal["pending", "approved", "refused", "withdrawn", "superseded"]
-    at: datetime | None = None
+    ls_aai_id: str
+    signing_key: SigningKey
+    result_key: AgeRecipient
+    binding_token: str = Field(
+        description="LS Login ID token whose nonce is the hash of both keys."
+    )
 
 
-class StudyVersionStatus(BaseModel):
-    version: int
-    digest: Digest
-    approvals: list[NodeApproval]
+class DraftNode(Signed):
+    node: NodeName
+    datasets: list[str]
 
 
-class Study(BaseModel):
-    """GET /studies/{id}: the versions and each node's approval"""
+class StudyDraft(Signed):
+    """What the proposer signs first. The study's id is the SHA-256 of its RFC 8785 form,
+    signature included, so a node can recompute it."""
 
+    schema_: Literal["biochef.study-draft.v1"] = Field(alias="schema")
+    goal: str
+    nodes: list[DraftNode]
+    proposer: MemberLogin
+    created_at: Timestamp
+    signature: Signature
+
+
+class JoinRequest(MemberLogin):
+    """A person's request to join a study, signed with the key it carries. Without it anyone
+    could copy a member's keys and token into a study they never asked to join."""
+
+    schema_: Literal["biochef.join-request.v1"] = Field(alias="schema")
     study_id: Digest
-    versions: list[StudyVersionStatus]
+    role: Literal["runs_jobs", "receives_results"]
+    at: Timestamp
+    signature: Signature
+
+
+class Joining(BaseModel):
+    """GET /studies/{id}/versions/{v}/joining: what a node checks the members against"""
+
+    draft: StudyDraft
+    join_requests: list[JoinRequest] = Field(description="The ones the proposer accepted.")
 
 
 class ToolData(Signed):
@@ -382,34 +390,23 @@ class Workflow(Signed):
     edges: list[WorkflowEdge]
 
 
-class AddWorkflow(BaseModel):
-    """POST /studies/{id}/workflows"""
-
-    study_version: int
-    workflow: Workflow
-
-
-class WorkflowStatus(BaseModel):
-    """A workflow of a study and each node's approval"""
-
-    digest: Digest
-    study_version: int
-    withdrawn: bool
-    approvals: list[NodeApproval]
-
-
 class JobRequest(Signed):
     """What the member signs, once per node, with ES256 over its RFC 8785 form"""
 
-    request_id: str
+    request_id: RequestId
     study_id: Digest
-    study_version: int
+    study_version: StudyVersionNumber
     study_digest: Digest
     workflow_digest: Digest
-    member: str
-    node: str
-    datasets: list[str]
-    not_after: Timestamp
+    member: MemberId
+    node: NodeName
+    datasets: list[Annotated[str, StringConstraints(max_length=128)]] = Field(
+        max_length=MAX_DATASETS
+    )
+    not_after: Timestamp = Field(
+        description="When the request lapses. It waits for its node until then. For a node "
+        "that takes the member's token with each request, no later than that token's expiry."
+    )
     payload_digest: Digest = Field(description="The SHA-256 of the decrypted payload.")
     token_digest: Digest | None = Field(
         None,
@@ -463,8 +460,8 @@ class SignedJobRequest(BaseModel):
 class JobSubmission(BaseModel):
     """POST /studies/{id}/jobs: one signed request and payload per node"""
 
-    request_id: str
-    tasks: list[SignedJobRequest] = Field(min_length=1)
+    request_id: RequestId
+    tasks: list[SignedJobRequest] = Field(min_length=1, max_length=MAX_NODES)
 
     @model_validator(mode="after")
     def _one_job_one_request_per_node(self) -> Self:
@@ -481,36 +478,6 @@ class JobSubmission(BaseModel):
         if len(named) != 1:
             raise ValueError("every task names the same study version, workflow and member")
         return self
-
-
-class TaskState(BaseModel):
-    node: str
-    state: Literal[
-        "queued",
-        "leased",
-        "refused",
-        "running",
-        "barrier_1",
-        "partial_delivered",
-        "withheld",
-        "failed",
-        "canceled",
-    ]
-    attempt: int
-
-
-class JobState(BaseModel):
-    """GET /jobs/{id}, and each server-sent event"""
-
-    job_id: str
-    request_id: str
-    study_id: Digest
-    study_version: int
-    workflow_digest: Digest
-    submitted_by: str
-    submitted_at: datetime
-    state: Literal["running", "complete", "incomplete", "canceled"]
-    tasks: list[TaskState]
 
 
 class StatementSubject(Signed):
@@ -665,7 +632,7 @@ AgentTaskState = Literal["queued", "running", "barrier_1", "held", "failed", "ca
 
 
 class ActiveTask(BaseModel):
-    """A task the agent holds. Listing its lease renews it"""
+    """A task the agent holds. Listing its lease renews it, even once it ran out"""
 
     task_id: str
     attempt: int
@@ -680,7 +647,7 @@ class PollRequest(BaseModel):
     agent: AgentInfo
     site_list_version: int
     capacity: Capacity
-    active: list[ActiveTask] = Field(default_factory=list)
+    active: list[ActiveTask] = Field(default_factory=list, max_length=1000)
 
 
 class Lease(BaseModel):
@@ -689,7 +656,11 @@ class Lease(BaseModel):
 
     lease_id: str
     expires_at: datetime
-    valid: bool = Field(description="False when the coordinator re-queued or canceled the attempt.")
+    valid: bool = Field(
+        description="False once the coordinator gave the attempt up, or knows no such task. Never "
+        "because the lease ran out: a task the node still lists stays its own. A canceled "
+        "attempt is in control instead."
+    )
 
 
 class TaskEnvelope(BaseModel):
@@ -725,7 +696,8 @@ class PendingApproval(BaseModel):
 
 
 class NewAcceptance(BaseModel):
-    """An acceptance that names this node, waiting to be fetched"""
+    """A study version with acceptances for this node. One entry per version, with one of the
+    members: the agent fetches all of that version's acceptances at once."""
 
     study_id: Digest
     version: int
@@ -748,15 +720,15 @@ class PollResponse(BaseModel):
     )
     next_poll_after_s: int = Field(
         description="Seconds to wait before the next poll; 30 unless the coordinator is "
-        "slowing agents down. A lease lasts three of these intervals, so an agent that polls "
-        "less often than this loses its tasks."
+        "slowing agents down. A lease lasts three of these intervals."
     )
     leases: list[Lease]
     tasks: list[TaskEnvelope]
     pending_approvals: list[PendingApproval]
     acceptances: list[NewAcceptance] = Field(
-        description="Acceptances that name this node and that it has not fetched yet. The "
-        "agent fetches them with GET /studies/{id}/versions/{v}/acceptances."
+        description="Where this node has acceptances to fetch, with GET "
+        "/studies/{id}/versions/{v}/acceptances. Listed at every poll: a node keeps the newest "
+        "of each member, so fetching them again changes nothing."
     )
     control: list[ControlMessage]
 
@@ -905,7 +877,11 @@ class TaskDecision(BaseModel):
 class TaskEvent(BaseModel):
     """A state change, reported at once instead of on the next poll"""
 
-    seq: int = Field(description="Increases within each attempt, to drop duplicates and spot gaps.")
+    seq: int = Field(
+        ge=0,
+        le=2**31 - 1,
+        description="Increases within each attempt, to drop duplicates and spot gaps.",
+    )
     at: datetime
     state: AgentTaskState
     reason: FailureReason | None = Field(
@@ -926,3 +902,53 @@ class PartialCommit(Signed):
     signature: Ed25519Signature = Field(
         description="The node's signature over the RFC 8785 form of statement."
     )
+
+
+CoordinatorReason = Literal[
+    "not_on_site_list", "expired", "not_delivered", "lost_by_node", "result_too_large"
+]
+"""Why the coordinator gave a task up: its node is not on the site list, or left it; its
+not_after passed before the node said it had it; the node never said so after many
+deliveries; the node accepted it and then stopped listing it, with no result; or the result
+is larger than the coordinator takes. The member can send a new job."""
+
+
+class TaskState(BaseModel):
+    """Where one node's part of a job stands"""
+
+    node: str
+    state: Literal[
+        "queued",
+        "leased",
+        "refused",
+        "running",
+        "barrier_1",
+        "partial_delivered",
+        "withheld",
+        "failed",
+        "canceled",
+    ]
+    attempt: int
+    reason: FailureReason | CoordinatorReason | None = Field(
+        None, description="Only when failed: why, from the node or from the coordinator."
+    )
+    refusal: TaskRefusal | None = Field(
+        None, description="Only when refused: the node's signed refusal, for the editor to check."
+    )
+
+
+class JobState(BaseModel):
+    """GET /jobs/{id}, and each server-sent event"""
+
+    job_id: str
+    request_id: str
+    study_id: Digest
+    study_version: int
+    workflow_digest: Digest
+    submitted_by: str
+    submitted_at: datetime
+    state: Literal["running", "complete", "incomplete", "canceled"] = Field(
+        description="running while any task can still change; complete once every node has "
+        "delivered its partial; incomplete once every task has ended and some node has not."
+    )
+    tasks: list[TaskState]
