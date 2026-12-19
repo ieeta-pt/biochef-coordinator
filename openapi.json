@@ -2017,6 +2017,19 @@
             "title": "Schema",
             "type": "string"
           },
+          "study_digest": {
+            "anyOf": [
+              {
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only on a workflow version, and then required: the digest of the study version it is decided for, because the same workflow can be in several studies.",
+            "title": "Study Digest"
+          },
           "subject_hash": {
             "anyOf": [
               {

@@ -25,6 +25,7 @@ from coordinator.models import (
     TaskRefusal,
 )
 from tests.documents import (
+    DIGEST,
     MEMBER_KEYS,
     SEALED,
     SEALED_DIGEST,
@@ -89,7 +90,9 @@ def test_a_result_key_in_uppercase_is_refused():
     "decision",
     [
         node_decision(at="2026-10-29T00:00:00.000Z"),
-        node_decision(subject_type="workflow_version", user="agent", dac_confirmed=None),
+        node_decision(
+            subject_type="workflow_version", user="agent", dac_confirmed=None, study_digest=DIGEST
+        ),
         node_decision(action="withdraw", reason="superseded", dac_confirmed=None),
     ],
     ids=["study approval", "workflow approval by the agent", "superseded withdrawal"],
@@ -126,13 +129,30 @@ def test_a_decision_time_without_its_zone_is_refused():
     "decision",
     [
         {k: v for k, v in node_decision().items() if k != "dac_confirmed"},
-        node_decision(subject_type="workflow_version"),
+        node_decision(subject_type="workflow_version", study_digest=DIGEST),
         node_decision(action="refuse"),
     ],
     ids=["study approval without it", "workflow approval with it", "study refusal with it"],
 )
 def test_dac_confirmed_comes_with_a_study_approval_and_nothing_else(decision):
     with pytest.raises(ValidationError, match="dac_confirmed"):
+        Approval.model_validate({"decision_id": 1, "decision": decision, "signature": SIGNATURE})
+
+
+@pytest.mark.parametrize(
+    "decision",
+    [
+        {
+            k: v
+            for k, v in node_decision(subject_type="workflow_version").items()
+            if k != "dac_confirmed"
+        },
+        node_decision(study_digest=DIGEST),
+    ],
+    ids=["workflow approval without it", "study approval with it"],
+)
+def test_study_digest_comes_with_a_workflow_decision_and_nothing_else(decision):
+    with pytest.raises(ValidationError, match="study_digest"):
         Approval.model_validate({"decision_id": 1, "decision": decision, "signature": SIGNATURE})
 
 
