@@ -9,7 +9,11 @@ import hashlib
 DIGEST = "sha256:" + "a" * 64
 STUDY_ID = "sha256:" + "b" * 64
 SIGNATURE = "A" * 86
-"""Any 64 bytes in base64url: nothing here checks signatures yet."""
+"""Any 64 bytes in base64url: whoever reads a document checks its signature, not the
+coordinator."""
+
+CERTIFICATES = {"node-a": "sha256:" + "a1" * 32, "node-b": "sha256:" + "b2" * 32}
+"""The site list of the tests: each node and its certificate's fingerprint."""
 
 # The nonce test vector in biochef-infra docs/identity.md. x starts with a zero byte.
 MEMBER_KEYS = {
@@ -23,11 +27,43 @@ MEMBER_KEYS = {
 }
 
 
+def study(**changes):
+    """Version 3 of a study: two members who run jobs and one who only receives results."""
+
+    def runs_jobs(member, login):
+        return {"member": member, "ls_aai_id": login, "binding_token": "eyJ...", **MEMBER_KEYS}
+
+    return {
+        "study_id": STUDY_ID,
+        "version": 3,
+        "previous_digest": DIGEST,
+        "goal": "Allele frequencies of variant X in two cohorts",
+        "members": [
+            runs_jobs("m-01", "ana"),
+            runs_jobs("m-02", "bruno"),
+            {"member": "m-03", "result_key": MEMBER_KEYS["result_key"]},
+        ],
+        "nodes": [
+            {"node": node, "encryption_key": DIGEST, "datasets": ["reads"]} for node in CERTIFICATES
+        ],
+        "output_rules": {
+            "aggregates_only": True,
+            "min_count": 10,
+            "types": ["tsv", "txt"],
+            "max_bytes": 1048576,
+        },
+        "result_recipients": "submitter",
+        "ends_at": "2027-06-30T00:00:00Z",
+        "proposer": "m-01",
+        "signature": {"alg": "ES256", "sig": SIGNATURE},
+    } | changes
+
+
 def node_decision(**changes):
     """A study approval as the agent's node/decisions.py builds it, with every field."""
     return {
         "schema": "biochef.node-decision.v1",
-        "node": "biodata-pt",
+        "node": "node-a",
         "subject_type": "study_version",
         "subject_id": "12",
         "subject_hash": DIGEST,
@@ -69,7 +105,7 @@ def statement(decision="released", **predicate):
             "study_version": 3,
             "study_digest": DIGEST,
             "workflow_digest": DIGEST,
-            "node": "biodata-pt",
+            "node": "node-a",
             "decision": decision,
             **({"ciphertext_digest": DIGEST, "ciphertext_size": 13672} if released else {}),
             "recipient_keys": [DIGEST],
@@ -90,7 +126,7 @@ def task(node, **job_request):
             "member": "m-02",
             "node": node,
             "datasets": ["EGAD00001001234"],
-            "not_after": "2026-12-01T00:00:00Z",
+            "not_after": "2099-12-01T00:00:00Z",
             "payload_digest": DIGEST,
         }
         | job_request,
@@ -110,16 +146,7 @@ def acceptance(**changes):
         "version": 3,
         "digest": DIGEST,
         "member": "m-02",
-        "sealed_tokens": {"biodata-pt": SEALED_DIGEST},
+        "sealed_tokens": {"node-a": SEALED_DIGEST},
         "at": "2026-11-29T10:00:00Z",
         "signature": {"alg": "ES256", "sig": SIGNATURE},
     } | changes
-
-
-def acceptance_submission(tokens=None, **changes):
-    """An acceptance with its sealed tokens, as the editor sends it."""
-    sealed = {"enc": "age-x25519", "ciphertext": SEALED}
-    return {
-        "acceptance": acceptance(**changes),
-        "sealed_tokens": {"biodata-pt": sealed} if tokens is None else tokens,
-    }

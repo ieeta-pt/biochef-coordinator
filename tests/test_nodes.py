@@ -1,0 +1,350 @@
+"""What is not about jobs: who a node is, the site list, the study documents, and the edge."""
+
+import json
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from coordinator import sites
+from coordinator.main import app
+from coordinator.models import StudyVersion
+from tests.documents import (
+    CERTIFICATES,
+    DIGEST,
+    SIGNATURE,
+    STUDY_ID,
+    acceptance,
+    node_decision,
+    study,
+)
+from tests.test_jobs import Agent, Researcher, submitted
+
+ANA, BRUNO, CARLA = (f"https://login.example/#{name}" for name in ("ana", "bruno", "carla"))
+VERSION = f"/studies/{STUDY_ID}/versions/3"
+
+
+@pytest.fixture
+def a(world):
+    return Agent(world, "node-a")
+
+
+def refresh(world):
+    world.http.portal.call(app.state.sites.refresh)
+
+
+# Who is calling
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"BioChef-Node-Certificate": ""},
+        {"BioChef-Node-Certificate": "sha256:" + "0" * 64},
+        {"BioChef-Node-Certificate": CERTIFICATES["node-a"].upper()},
+        {"BioChef-Node-Certificate": "node-a"},
+    ],
+    ids=["none", "empty", "unknown", "uppercase", "a name"],
+)
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/site-list"),
+        ("POST", "/poll"),
+        ("GET", VERSION),
+        ("GET", VERSION + "/joining"),
+        ("GET", VERSION + "/acceptances"),
+        ("GET", f"/workflows/{DIGEST}"),
+        ("POST", "/approvals"),
+        ("POST", "/tasks/tk_1/attempts/1/decision"),
+        ("POST", "/tasks/tk_1/attempts/1/events"),
+        ("PUT", "/tasks/tk_1/attempts/1/partial"),
+        ("POST", "/tasks/tk_1/attempts/1/commit"),
+    ],
+)
+def test_a_certificate_that_is_not_on_the_list_gets_nothing(world, headers, method, path):
+    answer = world.http.request(method, "/api/agent/v1" + path, headers=headers)
+    assert answer.status_code == 403
+    assert answer.headers["content-type"] == "application/problem+json"
+    assert world.studies.calls == []
+
+
+# The site list
+
+
+def test_the_site_list_is_served_byte_for_byte_with_its_signature(world, a):
+    raw, signature = world.lists.publish()
+    refresh(world)
+    answer = a.call("GET", "/site-list")
+    assert answer.content == raw
+    assert answer.headers["BioChef-Signature"] == signature
+    assert a.poll()["site_list_version"] == world.lists.version
+
+
+def test_without_a_site_list_the_service_runs_and_takes_the_first_one_signed(world, a):
+    app.state.sites.current = app.state.sites._manifest = None
+    assert world.http.get("/healthz").status_code == 200
+    assert Researcher(world, ANA).call("GET", "/sites").json() == []
+    assert a.call("GET", "/site-list").status_code == 503
+    refresh(world)
+    assert a.call("GET", "/site-list").status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("published", "why"),
+    [
+        ({"key": Ed25519PrivateKey.generate()}, "not signed"),
+        ({"days": -1}, "expired"),
+        ({"version": 1}, "older"),
+        ({"raw": b'{"v": "biochef.other.v1"}'}, "not a site list"),
+        ({"raw": b"[1]"}, "not a site list"),
+    ],
+    ids=["forged", "expired", "older", "another document", "not a document"],
+)
+def test_a_bad_list_is_not_taken_and_the_one_held_stays(world, a, published, why):
+    raw, _ = world.lists.publish()
+    refresh(world)
+    world.lists.publish(**published)
+    with pytest.raises(sites.BadSiteList, match=why):
+        refresh(world)
+    assert a.call("GET", "/site-list").content == raw
+
+
+def test_a_registry_without_a_list_or_out_of_reach_changes_nothing(world, a):
+    world.lists.answers.clear()
+    with pytest.raises(sites.httpx2.HTTPError):
+        refresh(world)
+    a.poll()
+
+
+def test_a_list_that_expires_while_held_still_says_who_is_calling(world, a):
+    held = app.state.sites.current
+    app.state.sites.current = sites.SiteList(
+        held.raw,
+        held.signature,
+        held.version,
+        sites.datetime.min.replace(tzinfo=sites.UTC),
+        held.names,
+        held.by_certificate,
+    )
+    assert app.state.sites.current.expired()
+    a.poll()
+
+
+def test_the_list_held_survives_a_restart_and_a_change_of_key_drops_it(world):
+    held = app.state.sites.current
+    app.state.sites.current = None
+    world.http.portal.call(app.state.sites.load)
+    assert app.state.sites.current == held
+    other = sites.Sites(
+        app.state.sites.url,
+        Ed25519PrivateKey.generate().public_key(),
+        app.state.engine,
+        app.state.sites.http,
+        10,
+    )
+    world.http.portal.call(other.load)
+    assert other.current is None
+
+
+def test_a_node_that_leaves_the_list_is_refused_at_once(world, a):
+    a.poll()
+    world.lists.publish({"node-b": CERTIFICATES["node-b"]})
+    refresh(world)
+    assert a.call("GET", "/site-list").status_code == 403
+
+
+# Study documents, from the studies registry
+
+
+def test_study_documents_pass_through_byte_for_byte(world, a):
+    at = "/internal/v1/nodes/node-a" + VERSION
+    answers = {
+        VERSION: (at, json.dumps(study(), indent=3)),
+        VERSION + "/joining": (at + "/joining", '{"draft": {},  "join_requests": []}'),
+        VERSION + "/acceptances": (
+            at + "/acceptances",
+            json.dumps([{"acceptance": acceptance(sealed_tokens={}), "sealed_token": None}]),
+        ),
+        f"/workflows/{DIGEST}": (f"/internal/v1/nodes/node-a/workflows/{DIGEST}", '{"a":  1}'),
+    }
+    for path, (behind, body) in answers.items():
+        assert a.call("GET", path).status_code == 404
+        world.studies.answers["GET", behind] = (200, body.encode())
+        answer = a.call("GET", path)
+        assert (answer.status_code, answer.text) == (200, body)
+        assert answer.headers["content-type"] == "application/json"
+
+
+def test_the_documented_study_version_is_what_the_registry_serves():
+    StudyVersion.model_validate(study())
+
+
+def test_a_poll_lists_what_waits_at_the_registry_with_one_entry_per_version(world, a):
+    waiting = {"kind": "study", "study_id": STUDY_ID, "version": 3, "digest": DIGEST}
+    world.studies.answers["GET", "/internal/v1/nodes/node-a/pending"] = (
+        200,
+        {
+            "pending_approvals": [waiting],
+            "acceptances": [
+                {"study_id": STUDY_ID, "version": version, "member": member}
+                for version, member in ((3, "m-01"), (3, "m-03"), (2, "m-01"))
+            ],
+        },
+    )
+    polled = a.poll()
+    assert polled["pending_approvals"] == [waiting]
+    assert [entry["version"] for entry in polled["acceptances"]] == [3, 2]
+
+
+def approval(**changes):
+    return {"decision_id": 1, "decision": node_decision(**changes), "signature": SIGNATURE}
+
+
+def test_a_decision_reaches_the_registry_as_the_node_signed_it(world, a):
+    world.studies.answers["POST", "/internal/v1/decisions"] = (204, b"")
+    assert a.call("POST", "/approvals", approval()).status_code == 204
+    assert world.studies.calls == [("POST", "/internal/v1/decisions", approval())]
+
+
+@pytest.mark.parametrize(
+    ("theirs", "ours"),
+    [(404, 404), (409, 409), (422, 422), (400, 503), (401, 503), (500, 503), (503, 503)],
+)
+def test_a_node_hears_what_the_registry_said_of_its_decision(world, a, theirs, ours):
+    world.studies.answers["POST", "/internal/v1/decisions"] = (theirs, {"detail": "why"})
+    assert a.call("POST", "/approvals", approval()).status_code == ours
+
+
+def test_a_node_sends_no_decision_for_another(world, a):
+    assert a.call("POST", "/approvals", approval(node="node-b")).status_code == 422
+    assert world.studies.calls == []
+
+
+def test_without_the_registry_jobs_go_on_and_its_documents_say_try_again(world, a, monkeypatch):
+    submitted(Researcher(world, ANA).submit("node-a"))
+    monkeypatch.setattr(
+        app.state.studies.http, "_base_url", sites.httpx2.URL("https://localhost:1")
+    )
+    assert a.take()
+    answer = a.call("GET", VERSION)
+    assert answer.status_code == 503 and answer.headers["retry-after"]
+    assert a.call("POST", "/approvals", approval()).status_code == 503
+
+
+# Who reads results
+
+
+def shared(world, recipients="all_members", node="node-b"):
+    """The registry's answers about a study whose members are ana, bruno and, only for its
+    results, carla. Only this node is named by the version."""
+
+    def person(login, key):
+        token = sites_token(f"https://login.example/{'' if login != 'eve' else 'else'}", login)
+        return {"ls_aai_id": login, "result_key": key, "binding_token": token}
+
+    document = study(result_recipients=recipients)
+    keys = [f"age1{name}" for name in ("ana", "bruno", "carla")]
+    for member, key in zip(document["members"], keys, strict=True):
+        member["result_key"] = key
+    at = f"/internal/v1/nodes/{node}" + VERSION
+    world.studies.answers["GET", at] = (200, document)
+    world.studies.answers["GET", at + "/joining"] = (
+        200,
+        {
+            "draft": {"proposer": person("ana", keys[0])},
+            "join_requests": [
+                person("bruno", keys[1]),
+                person("carla", keys[2]),
+                # Accepted once, and not in this version.
+                person("dora", "age1dora"),
+            ],
+        },
+    )
+
+
+def sites_token(issuer, login):
+    import jwt
+
+    return jwt.encode({"iss": issuer, "sub": login}, "x" * 32, algorithm="HS256")
+
+
+def test_every_member_reads_the_results_when_the_version_says_so(world):
+    shared(world)
+    job = submitted(Researcher(world, ANA).submit("node-a", "node-b"))
+    for member in (BRUNO, CARLA):
+        for path in ("", "/partials"):
+            assert Researcher(world, member).call("GET", f"/jobs/{job}{path}").status_code == 200
+        assert Researcher(world, member).call("POST", f"/jobs/{job}/cancel").status_code == 404
+    outsiders = (
+        "https://login.example/#dora",
+        "https://login.example/#eve",
+        "https://elsewhere.example/#bruno",
+    )
+    for outsider in outsiders:
+        for path in ("", "/events", "/partials"):
+            assert Researcher(world, outsider).call("GET", f"/jobs/{job}{path}").status_code == 404
+
+
+def test_only_the_submitter_reads_them_when_the_version_says_so(world):
+    shared(world, "submitter")
+    job = submitted(Researcher(world, ANA).submit("node-b"))
+    assert Researcher(world, BRUNO).call("GET", f"/jobs/{job}/partials").status_code == 404
+    assert Researcher(world, ANA).call("GET", f"/jobs/{job}/partials").status_code == 200
+
+
+def test_without_the_registry_only_the_submitter_reads(world, monkeypatch):
+    shared(world)
+    job = submitted(Researcher(world, ANA).submit("node-b"))
+    monkeypatch.setattr(
+        app.state.studies.http, "_base_url", sites.httpx2.URL("https://localhost:1")
+    )
+    assert Researcher(world, BRUNO).call("GET", f"/jobs/{job}/partials").status_code == 503
+    assert Researcher(world, ANA).call("GET", f"/jobs/{job}/partials").status_code == 200
+
+
+# The edge
+
+
+def preflight(world, path, origin="https://editor.example"):
+    return world.http.options(
+        path,
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+
+
+def test_the_editor_may_call_the_researcher_api_from_the_browser(world):
+    answer = preflight(world, f"/api/v1/studies/{STUDY_ID}/jobs")
+    assert answer.status_code == 200
+    assert answer.headers["access-control-allow-origin"] == "https://editor.example"
+    assert "access-control-allow-credentials" not in answer.headers
+    answer = world.http.get("/api/v1/sites", headers={"Origin": "https://editor.example"})
+    assert answer.headers["access-control-allow-origin"] == "https://editor.example"
+
+
+def test_no_other_page_and_no_other_api_may_be_called_from_a_browser(world):
+    other = preflight(world, "/api/v1/sites", "https://other.example")
+    agent = preflight(world, "/api/agent/v1/poll")
+    for answer in (other, agent):
+        assert "access-control-allow-origin" not in answer.headers
+
+
+def test_several_instances_can_migrate_at_once(database):
+    import asyncio
+
+    from coordinator import db
+
+    with ThreadPoolExecutor(3) as pool:
+        list(pool.map(lambda _: asyncio.run(db.migrate(database)), range(3)))
+
+
+def test_openapi_json_describes_the_api_this_app_serves():
+    # Regenerate it with: uv run python -m coordinator.openapi
+    committed = (Path(__file__).parents[1] / "openapi.json").read_text()
+    assert json.dumps(app.openapi(), indent=2, sort_keys=True) + "\n" == committed

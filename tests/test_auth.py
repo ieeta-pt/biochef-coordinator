@@ -8,14 +8,12 @@ import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from types import SimpleNamespace
 
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi import HTTPException
-from fastapi.testclient import TestClient
 
 from coordinator.auth import current_member, member_from
 from coordinator.main import app
@@ -192,12 +190,11 @@ def test_an_issuer_that_cannot_be_reached_is_a_logged_503(caplog):
 
 
 @pytest.fixture
-def client(issuer, monkeypatch):
-    """The app with the login in place: tests/test_api.py replaces it for its own tests."""
-    monkeypatch.delitem(app.dependency_overrides, current_member, raising=False)
-    settings = SimpleNamespace(oidc_issuers=[issuer], oidc_audience=AUDIENCE)
-    monkeypatch.setattr(app.state, "settings", settings, raising=False)
-    return TestClient(app)
+def client(service, issuer, monkeypatch):
+    """The service with the login in place, which the other tests replace."""
+    monkeypatch.delitem(app.dependency_overrides, current_member)
+    app.state.settings = service.settings.model_copy(update={"oidc_issuers": [issuer]})
+    return service.http
 
 
 def test_a_researcher_call_without_an_id_token_is_a_401_problem(client):
@@ -212,5 +209,6 @@ def test_a_researcher_call_with_an_id_token_reaches_the_route(client, issuer):
     assert response.status_code == 200, response.text
 
 
-def test_the_agent_api_takes_no_id_token(client):
-    assert client.get("/api/agent/v1/site-list").status_code == 200
+def test_the_agent_api_takes_no_id_token(client, issuer):
+    headers = {"Authorization": f"Bearer {token(issuer)}"}
+    assert client.get("/api/agent/v1/site-list", headers=headers).status_code == 403
