@@ -16,10 +16,8 @@ from coordinator.models import (
     Approval,
     Digest,
     Joining,
-    NewAcceptance,
     NodeAcceptance,
     PartialCommit,
-    PendingApproval,
     PollRequest,
     PollResponse,
     SiteList,
@@ -110,22 +108,20 @@ async def poll(
     studies registry does not answer, tasks go on and nothing waits for approval."""
     settings = request.app.state.settings
     try:
-        waiting = await studies.pending(node)
+        approvals, acceptances = await studies.pending(node)
     except HTTPException:
-        waiting = {"pending_approvals": [], "acceptances": []}
+        approvals, acceptances = [], []
     # Last, so that a task counts as handed out only when the answer is about to leave.
     async with request.app.state.sessions.begin() as session:
         leases, tasks, control = await jobs.poll(session, node, body, settings)
-    # A node fetches all the acceptances of a version at once, so one entry is enough.
-    acceptances = {(a["study_id"], a["version"]): a for a in waiting["acceptances"]}
     return PollResponse(
         server_time=jobs.now().replace(microsecond=0),
         site_list_version=sites.version,
         next_poll_after_s=settings.poll_interval_seconds,
         leases=leases,
         tasks=tasks,
-        pending_approvals=[PendingApproval(**item) for item in waiting["pending_approvals"]],
-        acceptances=[NewAcceptance(**item) for item in acceptances.values()],
+        pending_approvals=approvals,
+        acceptances=acceptances,
         control=control,
     )
 

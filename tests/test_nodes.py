@@ -199,6 +199,16 @@ def test_a_poll_lists_what_waits_at_the_registry_with_one_entry_per_version(worl
     assert [entry["version"] for entry in polled["acceptances"]] == [3, 2]
 
 
+@pytest.mark.parametrize(
+    "answer", [b"not json", {}, {"pending_approvals": [{}], "acceptances": []}]
+)
+def test_a_list_from_the_registry_that_is_not_one_does_not_stop_the_jobs(world, a, answer):
+    world.studies.answers["GET", "/internal/v1/nodes/node-a/pending"] = (200, answer)
+    submitted(Researcher(world, ANA).submit("node-a"))
+    polled = a.poll()
+    assert polled["tasks"] and polled["pending_approvals"] == []
+
+
 def approval(**changes):
     return {"decision_id": 1, "decision": node_decision(**changes), "signature": SIGNATURE}
 

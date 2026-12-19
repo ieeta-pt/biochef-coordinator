@@ -44,6 +44,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # connection the database dropped (after a restart, say) before it is used, and
     # hide_parameters keeps what members sent out of the log when a query fails.
     settings = app.state.settings = Settings()
+    logging.basicConfig(format="%(levelname)s:     %(name)s: %(message)s")
+    logging.getLogger("coordinator").setLevel(logging.INFO)
     await db.migrate(settings.database_url)
     engine = app.state.engine = create_async_engine(
         settings.database_url, pool_pre_ping=True, hide_parameters=True
