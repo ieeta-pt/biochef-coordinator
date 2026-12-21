@@ -7,6 +7,7 @@ It never signs one, and takes no list older than the one it holds.
 
 import asyncio
 import base64
+import hashlib
 import json
 import logging
 from dataclasses import dataclass
@@ -15,6 +16,7 @@ from pathlib import Path
 from typing import Annotated
 
 import httpx2
+from cryptography import x509
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -37,6 +39,8 @@ MAX_BYTES = 8 * 1024 * 1024
 TIMEOUT_S = 10
 NONE_YET_S = 2
 """Between looks while there is no list at all: the one who signs it may come up later."""
+MAX_CERTIFICATE = 16 * 1024
+"""Characters of base64. A node's certificate has about 500."""
 SAY_EXPIRED_EVERY_S = 600
 
 logger = logging.getLogger(__name__)
@@ -198,13 +202,16 @@ certificate_header = APIKeyHeader(
     name="BioChef-Node-Certificate",
     auto_error=False,
     scheme_name="NodeCertificate",
-    description="sha256: and the SHA-256, in lowercase hex, of the node's client certificate in "
-    "DER. The proxy in front sets it from the mTLS handshake, and replaces whatever a client "
-    "sends. An agent never sends it itself.",
+    description="The node's client certificate, as base64 of its DER. The proxy in front sets it "
+    "from the mTLS handshake, and replaces whatever a client sends. An agent never sends it "
+    "itself. The coordinator checks its dates, and looks for its SHA-256 on the site list.",
 )
 
 NOT_A_NODE = {
-    403: {"model": Problem, "description": "The certificate is not on the site list."},
+    403: {
+        "model": Problem,
+        "description": "The certificate has expired, or is not on the site list.",
+    },
     503: {
         "model": Problem,
         "description": "There is no site list yet, or a service behind this one does not answer.",
@@ -223,10 +230,19 @@ CurrentSiteList = Annotated[SiteList, Depends(held_list)]
 
 
 async def current_node(
-    sites: CurrentSiteList, certificate: Annotated[str | None, Depends(certificate_header)]
+    sites: CurrentSiteList, shown: Annotated[str | None, Depends(certificate_header)]
 ) -> str:
-    """The calling node, by the certificate it showed the proxy."""
-    node = sites.by_certificate.get(certificate or "")
+    """The calling node, by the certificate it showed the proxy, which checks no dates."""
+    try:
+        if not shown or len(shown) > MAX_CERTIFICATE:
+            raise ValueError
+        der = base64.b64decode(shown, validate=True)
+        certificate = x509.load_der_x509_certificate(der)
+    except (ValueError, x509.InvalidVersion):
+        raise HTTPException(403, "The proxy passed on no certificate.") from None
+    if not certificate.not_valid_before_utc <= datetime.now(UTC) < certificate.not_valid_after_utc:
+        raise HTTPException(403, "The certificate has expired, or is not valid yet.")
+    node = sites.by_certificate.get("sha256:" + hashlib.sha256(der).hexdigest())
     if node is None:
         raise HTTPException(403, "The certificate is not on the site list.")
     return node

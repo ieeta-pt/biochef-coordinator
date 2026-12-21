@@ -2181,7 +2181,7 @@
         "type": "http"
       },
       "NodeCertificate": {
-        "description": "sha256: and the SHA-256, in lowercase hex, of the node's client certificate in DER. The proxy in front sets it from the mTLS handshake, and replaces whatever a client sends. An agent never sends it itself.",
+        "description": "The node's client certificate, as base64 of its DER. The proxy in front sets it from the mTLS handshake, and replaces whatever a client sends. An agent never sends it itself. The coordinator checks its dates, and looks for its SHA-256 on the site list.",
         "in": "header",
         "name": "BioChef-Node-Certificate",
         "type": "apiKey"
@@ -2221,7 +2221,7 @@
                 }
               }
             },
-            "description": "The certificate is not on the site list."
+            "description": "The certificate has expired, or is not on the site list."
           },
           "404": {
             "content": {
@@ -2308,7 +2308,7 @@
                 }
               }
             },
-            "description": "The certificate is not on the site list."
+            "description": "The certificate has expired, or is not on the site list."
           },
           "422": {
             "content": {
@@ -2372,7 +2372,7 @@
                 }
               }
             },
-            "description": "The certificate is not on the site list."
+            "description": "The certificate has expired, or is not on the site list."
           },
           "422": {
             "content": {
@@ -2451,7 +2451,7 @@
                 }
               }
             },
-            "description": "The certificate is not on the site list."
+            "description": "The certificate has expired, or is not on the site list."
           },
           "404": {
             "content": {
@@ -2545,7 +2545,7 @@
                 }
               }
             },
-            "description": "The certificate is not on the site list."
+            "description": "The certificate has expired, or is not on the site list."
           },
           "404": {
             "content": {
@@ -2635,7 +2635,7 @@
                 }
               }
             },
-            "description": "The certificate is not on the site list."
+            "description": "The certificate has expired, or is not on the site list."
           },
           "404": {
             "content": {
@@ -2732,7 +2732,7 @@
                 }
               }
             },
-            "description": "The certificate is not on the site list."
+            "description": "The certificate has expired, or is not on the site list."
           },
           "404": {
             "content": {
@@ -2832,7 +2832,7 @@
                 }
               }
             },
-            "description": "The certificate is not on the site list."
+            "description": "The certificate has expired, or is not on the site list."
           },
           "404": {
             "content": {
@@ -2932,7 +2932,7 @@
                 }
               }
             },
-            "description": "The certificate is not on the site list."
+            "description": "The certificate has expired, or is not on the site list."
           },
           "404": {
             "content": {
@@ -3044,7 +3044,7 @@
                 }
               }
             },
-            "description": "The certificate is not on the site list."
+            "description": "The certificate has expired, or is not on the site list."
           },
           "404": {
             "content": {
@@ -3133,7 +3133,7 @@
                 }
               }
             },
-            "description": "The certificate is not on the site list."
+            "description": "The certificate has expired, or is not on the site list."
           },
           "404": {
             "content": {

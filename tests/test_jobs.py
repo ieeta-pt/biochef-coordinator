@@ -15,9 +15,11 @@ from tests.documents import (
     CERTIFICATES,
     SEALED,
     SEALED_DIGEST,
+    SHOWN,
     SIGNATURE,
     STUDY_ID,
     request_refusal,
+    shown,
     statement,
     task,
 )
@@ -59,7 +61,7 @@ class Agent:
 
     def __init__(self, world, node):
         self.world, self.node = world, node
-        self.headers = {"BioChef-Node-Certificate": CERTIFICATES[node]}
+        self.headers = shown(SHOWN[node])
 
     def call(self, method, path, body=None, **options):
         headers = self.headers | options.pop("headers", {})

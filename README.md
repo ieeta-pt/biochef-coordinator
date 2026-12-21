@@ -15,7 +15,7 @@ Every call to the researcher API (`/api/v1`) carries the member's ID token from 
 
 Studies, acceptances and workflows are in the studies registry, which the editor reaches itself. The coordinator reads them there when a node asks, over mutual TLS, and keeps no copy.
 
-**Nodes.** The proxy in front checks that a client holds the key of its certificate, and sets `BioChef-Node-Certificate` to the certificate's fingerprint. It must replace whatever the client sends under that name. The signed site list says which node that is, and a node only ever sees its own work. The coordinator starts without a list and takes the first one it finds. When the list it holds expires, it goes on telling nodes apart by it and logs that it expired.
+**Nodes.** The proxy in front checks that a client holds the key of its certificate, and sets `BioChef-Node-Certificate` to that certificate, as base64 of its DER. It must replace whatever the client sends under that name. The coordinator refuses a certificate that has expired, and finds the node by its SHA-256 in the signed site list. A node only ever sees its own work. The coordinator starts without a list and takes the first one it finds. When the list it holds expires, it goes on telling nodes apart by it and logs that it expired.
 
 **Jobs.** Every well-formed job is queued, one task for each node; the node checks it against its study. A job sent again unchanged is the same job. Another one under the same `request_id` is refused.
 

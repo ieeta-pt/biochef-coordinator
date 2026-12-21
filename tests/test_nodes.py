@@ -13,10 +13,14 @@ from coordinator.models import StudyVersion
 from tests.documents import (
     CERTIFICATES,
     DIGEST,
+    SHOWN,
     SIGNATURE,
     STUDY_ID,
     acceptance,
+    fingerprint,
+    node_certificate,
     node_decision,
+    shown,
     study,
 )
 from tests.test_jobs import Agent, Researcher, submitted
@@ -42,11 +46,11 @@ def refresh(world):
     [
         {},
         {"BioChef-Node-Certificate": ""},
-        {"BioChef-Node-Certificate": "sha256:" + "0" * 64},
-        {"BioChef-Node-Certificate": CERTIFICATES["node-a"].upper()},
-        {"BioChef-Node-Certificate": "node-a"},
+        {"BioChef-Node-Certificate": CERTIFICATES["node-a"]},
+        shown(node_certificate()),
+        shown(node_certificate(ends=-0.01)),
     ],
-    ids=["none", "empty", "unknown", "uppercase", "a name"],
+    ids=["none", "empty", "a fingerprint", "unknown", "expired"],
 )
 @pytest.mark.parametrize(
     ("method", "path"),
@@ -69,6 +73,41 @@ def test_a_certificate_that_is_not_on_the_list_gets_nothing(world, headers, meth
     assert answer.status_code == 403
     assert answer.headers["content-type"] == "application/problem+json"
     assert world.studies.calls == []
+
+
+@pytest.mark.parametrize(
+    ("dates", "why"),
+    [({"ends": -0.01}, "has expired"), ({"starts": 0.01}, "not valid yet"), ({}, None)],
+    ids=["expired", "not valid yet", "in date"],
+)
+def test_a_node_on_the_list_is_known_only_while_its_certificate_is_in_date(world, dates, why):
+    der = node_certificate(**dates)
+    world.lists.publish({"node-a": fingerprint(der)})
+    refresh(world)
+    answer = world.http.get("/api/agent/v1/site-list", headers=shown(der))
+    assert answer.status_code == (403 if why else 200)
+    assert why is None or why in answer.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "not base64!",
+        "\xe9",
+        "AAAA",
+        shown(SHOWN["node-a"] + b"\0")["BioChef-Node-Certificate"],
+        shown(SHOWN["node-a"])["BioChef-Node-Certificate"][:-8],
+        "A" * (sites.MAX_CERTIFICATE + 4),
+    ],
+    ids=["text", "not ascii", "other bytes", "more bytes", "cut short", "too large"],
+)
+def test_what_is_not_a_certificate_is_refused_and_breaks_nothing(world, header):
+    answer = world.http.get(
+        "/api/agent/v1/site-list",
+        headers={"BioChef-Node-Certificate": header.encode("latin-1")},
+    )
+    assert answer.status_code == 403
+    assert answer.json()["detail"] == "The proxy passed on no certificate."
 
 
 # The site list

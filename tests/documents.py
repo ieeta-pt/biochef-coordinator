@@ -5,6 +5,12 @@ Synthetic throughout: no real keys, people or data.
 
 import base64
 import hashlib
+from datetime import UTC, datetime, timedelta
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 
 DIGEST = "sha256:" + "a" * 64
 STUDY_ID = "sha256:" + "b" * 64
@@ -12,7 +18,36 @@ SIGNATURE = "A" * 86
 """Any 64 bytes in base64url: whoever reads a document checks its signature, not the
 coordinator."""
 
-CERTIFICATES = {"node-a": "sha256:" + "a1" * 32, "node-b": "sha256:" + "b2" * 32}
+
+def node_certificate(starts=-1, ends=1):
+    """A certificate as an agent makes one, in DER. Its dates are in days from now."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "BioChef node")])
+    now = datetime.now(UTC)
+    made = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now + timedelta(days=starts))
+        .not_valid_after(now + timedelta(days=ends))
+        .sign(key, hashes.SHA256())
+    )
+    return made.public_bytes(serialization.Encoding.DER)
+
+
+def fingerprint(der):
+    return "sha256:" + hashlib.sha256(der).hexdigest()
+
+
+def shown(der):
+    """What the proxy tells the coordinator about whoever showed this certificate."""
+    return {"BioChef-Node-Certificate": base64.b64encode(der).decode()}
+
+
+SHOWN = {node: node_certificate() for node in ("node-a", "node-b")}
+CERTIFICATES = {node: fingerprint(der) for node, der in SHOWN.items()}
 """The site list of the tests: each node and its certificate's fingerprint."""
 
 # The nonce test vector in biochef-infra docs/identity.md. x starts with a zero byte.
