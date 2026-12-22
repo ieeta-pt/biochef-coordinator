@@ -3,7 +3,7 @@
     "schemas": {
       "Acceptance": {
         "additionalProperties": false,
-        "description": "A member's acceptance of a study version, signed with their signing key.\n\nA member runs jobs at a node only once that node has their acceptance and the token it\nnames. A later acceptance by the same member replaces the earlier one, for example\nafter a token was revoked; nodes keep the one with the latest at.\n\nAn acceptance is tied to one version's digest, so a new version means every member who\nruns jobs accepts again, with new tokens, and each node files new REMS applications. A\nnode revokes the tokens of a version that can no longer run there (replaced, withdrawn\nor refused) once its decision has left the node. Still open: which changes to a study\nneed the data access committees again.\n\nIts member, nodes, licenses and tokens have upper limits (MAX_ID_CHARS and the rest), so\nthat the coordinator never stores an unbounded acceptance.",
+        "description": "A member's acceptance of a study version, signed with their signing key.\n\nEvery member signs one, those who only receive results too, and each node files the\nmember's REMS application once it has it. A later acceptance by the same member replaces\nthe earlier one; nodes keep the one with the latest at.\n\nAn acceptance is tied to one version's digest, so a new version means every member\naccepts again, and each node files new REMS applications. Still open: which changes to a\nstudy need the data access committees again.\n\nIts member, nodes, licenses and tokens have upper limits (MAX_ID_CHARS and the rest), so\nthat the coordinator never stores an unbounded acceptance.",
         "properties": {
           "at": {
             "format": "date-time",
@@ -17,16 +17,18 @@
             "type": "string"
           },
           "licenses": {
-            "additionalProperties": {
-              "items": {
-                "$ref": "#/components/schemas/AcceptedLicense"
-              },
-              "maxItems": 32,
-              "type": "array"
-            },
             "default": {},
-            "description": "Per node, the REMS licenses the member accepts there, as the editor showed them. A node accepts in REMS only the licenses named here, so a member is never bound by terms they did not see. License ids belong to each node's REMS. Where the editor reads the licenses from is still open. Only nodes in sealed_tokens.",
+            "description": "Per node, the REMS licenses the member accepts there, as the editor showed them. A node accepts in REMS only the licenses named here, so a member is never bound by terms they did not see. License ids belong to each node's REMS. Where the editor reads the licenses from is still open. Only nodes the study version names.",
             "maxProperties": 64,
+            "patternProperties": {
+              "^[^\\x00-\\x1f\\x7f]+$": {
+                "items": {
+                  "$ref": "#/components/schemas/AcceptedLicense"
+                },
+                "maxItems": 32,
+                "type": "array"
+              }
+            },
             "propertyNames": {
               "maxLength": 64
             },
@@ -39,13 +41,15 @@
             "type": "string"
           },
           "sealed_tokens": {
-            "additionalProperties": {
-              "pattern": "^sha256:[0-9a-f]{64}$",
-              "type": "string"
-            },
-            "description": "Per node, the SHA-256 of the sealed token in its binary form. Only nodes the study version names.",
+            "default": {},
+            "description": "Per node, the SHA-256 of the sealed token in its binary form. Only nodes the study version names. Usually empty: a node gets the member's token with each job request, and a member who only receives results has none to seal.",
             "maxProperties": 64,
-            "minProperties": 1,
+            "patternProperties": {
+              "^[^\\x00-\\x1f\\x7f]+$": {
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "type": "string"
+              }
+            },
             "propertyNames": {
               "maxLength": 64
             },
@@ -70,36 +74,10 @@
           "version",
           "digest",
           "member",
-          "sealed_tokens",
           "at",
           "signature"
         ],
         "title": "Acceptance",
-        "type": "object"
-      },
-      "AcceptanceSubmission": {
-        "description": "POST /studies/{id}/versions/{v}/acceptances: the acceptance and every token it names",
-        "properties": {
-          "acceptance": {
-            "$ref": "#/components/schemas/Acceptance"
-          },
-          "sealed_tokens": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/SealedToken"
-            },
-            "maxProperties": 64,
-            "propertyNames": {
-              "maxLength": 64
-            },
-            "title": "Sealed Tokens",
-            "type": "object"
-          }
-        },
-        "required": [
-          "acceptance",
-          "sealed_tokens"
-        ],
-        "title": "AcceptanceSubmission",
         "type": "object"
       },
       "AcceptedLicense": {
@@ -126,7 +104,7 @@
         "type": "object"
       },
       "ActiveTask": {
-        "description": "A task the agent holds. Listing its lease renews it",
+        "description": "A task the agent holds. Listing its lease renews it, even once it ran out",
         "properties": {
           "attempt": {
             "title": "Attempt",
@@ -160,24 +138,6 @@
           "state"
         ],
         "title": "ActiveTask",
-        "type": "object"
-      },
-      "AddWorkflow": {
-        "description": "POST /studies/{id}/workflows",
-        "properties": {
-          "study_version": {
-            "title": "Study Version",
-            "type": "integer"
-          },
-          "workflow": {
-            "$ref": "#/components/schemas/Workflow"
-          }
-        },
-        "required": [
-          "study_version",
-          "workflow"
-        ],
-        "title": "AddWorkflow",
         "type": "object"
       },
       "AgentInfo": {
@@ -298,6 +258,30 @@
         "title": "ControlMessage",
         "type": "object"
       },
+      "DraftNode": {
+        "additionalProperties": false,
+        "properties": {
+          "datasets": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Datasets",
+            "type": "array"
+          },
+          "node": {
+            "maxLength": 64,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Node",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "datasets"
+        ],
+        "title": "DraftNode",
+        "type": "object"
+      },
       "EncryptedPayload": {
         "additionalProperties": false,
         "description": "The task's payload, encrypted for the node with age.\n\nDecrypted, it is a JSON object with workflow, the workflow to run, whose digest must be\nworkflow_digest. It has no visas: each node fetches them itself with the member's token\nsealed beside the request (biochef-infra docs/identity.md). Until the payload maps\ndatasets to the workflow's inputs (a follow-up), a provisional convention applies: each\ninput node takes the one dataset file named after it (reads takes reads or reads.fastq).\nA node refuses anything it cannot match, and never guesses.",
@@ -347,20 +331,26 @@
         "properties": {
           "datasets": {
             "items": {
+              "maxLength": 128,
               "type": "string"
             },
+            "maxItems": 256,
             "title": "Datasets",
             "type": "array"
           },
           "member": {
+            "maxLength": 64,
             "title": "Member",
             "type": "string"
           },
           "node": {
+            "maxLength": 64,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
             "title": "Node",
             "type": "string"
           },
           "not_after": {
+            "description": "When the request lapses. It waits for its node until then. For a node that takes the member's token with each request, no later than that token's expiry.",
             "format": "date-time",
             "title": "Not After",
             "type": "string"
@@ -372,6 +362,7 @@
             "type": "string"
           },
           "request_id": {
+            "pattern": "^[A-Za-z0-9_-]{1,128}$",
             "title": "Request Id",
             "type": "string"
           },
@@ -386,6 +377,8 @@
             "type": "string"
           },
           "study_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
             "title": "Study Version",
             "type": "integer"
           },
@@ -435,6 +428,7 @@
             "type": "string"
           },
           "state": {
+            "description": "running while any task can still change; complete once every node has delivered its partial; incomplete once every task has ended and some node has not.",
             "enum": [
               "running",
               "complete",
@@ -493,6 +487,7 @@
         "description": "POST /studies/{id}/jobs: one signed request and payload per node",
         "properties": {
           "request_id": {
+            "pattern": "^[A-Za-z0-9_-]{1,128}$",
             "title": "Request Id",
             "type": "string"
           },
@@ -500,6 +495,7 @@
             "items": {
               "$ref": "#/components/schemas/SignedJobRequest"
             },
+            "maxItems": 64,
             "minItems": 1,
             "title": "Tasks",
             "type": "array"
@@ -510,6 +506,90 @@
           "tasks"
         ],
         "title": "JobSubmission",
+        "type": "object"
+      },
+      "JoinRequest": {
+        "additionalProperties": false,
+        "description": "A person's request to join a study, signed with the key it carries. Without it anyone\ncould copy a member's keys and token into a study they never asked to join.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "binding_token": {
+            "description": "LS Login ID token whose nonce is the hash of both keys.",
+            "title": "Binding Token",
+            "type": "string"
+          },
+          "ls_aai_id": {
+            "title": "Ls Aai Id",
+            "type": "string"
+          },
+          "result_key": {
+            "pattern": "^age1[02-9ac-hj-np-z]{58}$",
+            "title": "Result Key",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "runs_jobs",
+              "receives_results"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "schema": {
+            "const": "biochef.join-request.v1",
+            "title": "Schema",
+            "type": "string"
+          },
+          "signature": {
+            "$ref": "#/components/schemas/Signature"
+          },
+          "signing_key": {
+            "$ref": "#/components/schemas/SigningKey"
+          },
+          "study_id": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Study Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ls_aai_id",
+          "signing_key",
+          "result_key",
+          "binding_token",
+          "schema",
+          "study_id",
+          "role",
+          "at",
+          "signature"
+        ],
+        "title": "JoinRequest",
+        "type": "object"
+      },
+      "Joining": {
+        "description": "GET /studies/{id}/versions/{v}/joining: what a node checks the members against",
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/StudyDraft"
+          },
+          "join_requests": {
+            "description": "The ones the proposer accepted.",
+            "items": {
+              "$ref": "#/components/schemas/JoinRequest"
+            },
+            "title": "Join Requests",
+            "type": "array"
+          }
+        },
+        "required": [
+          "draft",
+          "join_requests"
+        ],
+        "title": "Joining",
         "type": "object"
       },
       "Lease": {
@@ -525,7 +605,7 @@
             "type": "string"
           },
           "valid": {
-            "description": "False when the coordinator re-queued or canceled the attempt.",
+            "description": "False once the coordinator gave the attempt up, or knows no such task. Never because the lease ran out: a task the node still lists stays its own. A canceled attempt is in control instead.",
             "title": "Valid",
             "type": "boolean"
           }
@@ -577,8 +657,39 @@
         "title": "Member",
         "type": "object"
       },
+      "MemberLogin": {
+        "additionalProperties": false,
+        "description": "Who someone is at LS Login, and their keys, tied together by the binding token",
+        "properties": {
+          "binding_token": {
+            "description": "LS Login ID token whose nonce is the hash of both keys.",
+            "title": "Binding Token",
+            "type": "string"
+          },
+          "ls_aai_id": {
+            "title": "Ls Aai Id",
+            "type": "string"
+          },
+          "result_key": {
+            "pattern": "^age1[02-9ac-hj-np-z]{58}$",
+            "title": "Result Key",
+            "type": "string"
+          },
+          "signing_key": {
+            "$ref": "#/components/schemas/SigningKey"
+          }
+        },
+        "required": [
+          "ls_aai_id",
+          "signing_key",
+          "result_key",
+          "binding_token"
+        ],
+        "title": "MemberLogin",
+        "type": "object"
+      },
       "NewAcceptance": {
-        "description": "An acceptance that names this node, waiting to be fetched",
+        "description": "A study version with acceptances for this node. One entry per version, with one of the\nmembers: the agent fetches all of that version's acceptances at once.",
         "properties": {
           "member": {
             "title": "Member",
@@ -603,58 +714,26 @@
         "type": "object"
       },
       "NodeAcceptance": {
-        "description": "An acceptance as one node gets it, with only that node's sealed token",
+        "description": "An acceptance as one node gets it, with that node's sealed token if it names one",
         "properties": {
           "acceptance": {
             "$ref": "#/components/schemas/Acceptance"
           },
           "sealed_token": {
-            "$ref": "#/components/schemas/SealedToken"
-          }
-        },
-        "required": [
-          "acceptance",
-          "sealed_token"
-        ],
-        "title": "NodeAcceptance",
-        "type": "object"
-      },
-      "NodeApproval": {
-        "description": "Where one node stands on a study version or a workflow.\n\nA node approves one version of a study at a time. Approving a newer version makes\nthe one it replaces superseded, with that version's workflows, and so does any\nolder version still pending there: it can no longer be approved. A node signs no\ndecision for a version it only skipped.",
-        "properties": {
-          "at": {
             "anyOf": [
               {
-                "format": "date-time",
-                "type": "string"
+                "$ref": "#/components/schemas/SealedToken"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "At"
-          },
-          "decision": {
-            "enum": [
-              "pending",
-              "approved",
-              "refused",
-              "withdrawn",
-              "superseded"
-            ],
-            "title": "Decision",
-            "type": "string"
-          },
-          "node": {
-            "title": "Node",
-            "type": "string"
+            ]
           }
         },
         "required": [
-          "node",
-          "decision"
+          "acceptance"
         ],
-        "title": "NodeApproval",
+        "title": "NodeAcceptance",
         "type": "object"
       },
       "OutputRules": {
@@ -900,6 +979,7 @@
             "items": {
               "$ref": "#/components/schemas/ActiveTask"
             },
+            "maxItems": 1000,
             "title": "Active",
             "type": "array"
           },
@@ -930,7 +1010,7 @@
       "PollResponse": {
         "properties": {
           "acceptances": {
-            "description": "Acceptances that name this node and that it has not fetched yet. The agent fetches them with GET /studies/{id}/versions/{v}/acceptances.",
+            "description": "Where this node has acceptances to fetch, with GET /studies/{id}/versions/{v}/acceptances. Listed at every poll: a node keeps the newest of each member, so fetching them again changes nothing.",
             "items": {
               "$ref": "#/components/schemas/NewAcceptance"
             },
@@ -952,7 +1032,7 @@
             "type": "array"
           },
           "next_poll_after_s": {
-            "description": "Seconds to wait before the next poll; 30 unless the coordinator is slowing agents down. A lease lasts three of these intervals, so an agent that polls less often than this loses its tasks.",
+            "description": "Seconds to wait before the next poll; 30 unless the coordinator is slowing agents down. A lease lasts three of these intervals.",
             "title": "Next Poll After S",
             "type": "integer"
           },
@@ -1180,6 +1260,7 @@
           "key": {
             "anyOf": [
               {
+                "maxLength": 512,
                 "type": "string"
               },
               {
@@ -1453,27 +1534,47 @@
         "title": "StatementSubject",
         "type": "object"
       },
-      "Study": {
-        "description": "GET /studies/{id}: the versions and each node's approval",
+      "StudyDraft": {
+        "additionalProperties": false,
+        "description": "What the proposer signs first. The study's id is the SHA-256 of its RFC 8785 form,\nsignature included, so a node can recompute it.",
         "properties": {
-          "study_id": {
-            "pattern": "^sha256:[0-9a-f]{64}$",
-            "title": "Study Id",
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
             "type": "string"
           },
-          "versions": {
+          "goal": {
+            "title": "Goal",
+            "type": "string"
+          },
+          "nodes": {
             "items": {
-              "$ref": "#/components/schemas/StudyVersionStatus"
+              "$ref": "#/components/schemas/DraftNode"
             },
-            "title": "Versions",
+            "title": "Nodes",
             "type": "array"
+          },
+          "proposer": {
+            "$ref": "#/components/schemas/MemberLogin"
+          },
+          "schema": {
+            "const": "biochef.study-draft.v1",
+            "title": "Schema",
+            "type": "string"
+          },
+          "signature": {
+            "$ref": "#/components/schemas/Signature"
           }
         },
         "required": [
-          "study_id",
-          "versions"
+          "schema",
+          "goal",
+          "nodes",
+          "proposer",
+          "created_at",
+          "signature"
         ],
-        "title": "Study",
+        "title": "StudyDraft",
         "type": "object"
       },
       "StudyNode": {
@@ -1599,33 +1700,6 @@
         "title": "StudyVersion",
         "type": "object"
       },
-      "StudyVersionStatus": {
-        "properties": {
-          "approvals": {
-            "items": {
-              "$ref": "#/components/schemas/NodeApproval"
-            },
-            "title": "Approvals",
-            "type": "array"
-          },
-          "digest": {
-            "pattern": "^sha256:[0-9a-f]{64}$",
-            "title": "Digest",
-            "type": "string"
-          },
-          "version": {
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "version",
-          "digest",
-          "approvals"
-        ],
-        "title": "StudyVersionStatus",
-        "type": "object"
-      },
       "TaskDecision": {
         "description": "The agent's verdict on a delivered task, after its checks",
         "properties": {
@@ -1730,6 +1804,8 @@
           },
           "seq": {
             "description": "Increases within each attempt, to drop duplicates and spot gaps.",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
             "title": "Seq",
             "type": "integer"
           },
@@ -1782,6 +1858,7 @@
         "type": "object"
       },
       "TaskState": {
+        "description": "Where one node's part of a job stands",
         "properties": {
           "attempt": {
             "title": "Attempt",
@@ -1790,6 +1867,45 @@
           "node": {
             "title": "Node",
             "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "tool_unavailable",
+                  "tool_verification_failed",
+                  "executor_error",
+                  "system_error"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "not_on_site_list",
+                  "expired",
+                  "not_delivered",
+                  "lost_by_node",
+                  "result_too_large"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when failed: why, from the node or from the coordinator.",
+            "title": "Reason"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskRefusal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when refused: the node's signed refusal, for the editor to check."
           },
           "state": {
             "enum": [
@@ -1900,6 +2016,19 @@
             "const": "biochef.node-decision.v1",
             "title": "Schema",
             "type": "string"
+          },
+          "study_digest": {
+            "anyOf": [
+              {
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only on a workflow version, and then required: the digest of the study version it is decided for, because the same workflow can be in several studies.",
+            "title": "Study Digest"
           },
           "subject_hash": {
             "anyOf": [
@@ -2043,39 +2172,6 @@
         ],
         "title": "WorkflowNode",
         "type": "object"
-      },
-      "WorkflowStatus": {
-        "description": "A workflow of a study and each node's approval",
-        "properties": {
-          "approvals": {
-            "items": {
-              "$ref": "#/components/schemas/NodeApproval"
-            },
-            "title": "Approvals",
-            "type": "array"
-          },
-          "digest": {
-            "pattern": "^sha256:[0-9a-f]{64}$",
-            "title": "Digest",
-            "type": "string"
-          },
-          "study_version": {
-            "title": "Study Version",
-            "type": "integer"
-          },
-          "withdrawn": {
-            "title": "Withdrawn",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "digest",
-          "study_version",
-          "withdrawn",
-          "approvals"
-        ],
-        "title": "WorkflowStatus",
-        "type": "object"
       }
     },
     "securitySchemes": {
@@ -2083,11 +2179,17 @@
         "description": "The member's ID token from their identity provider, LS Login by default, from the editor's login: its nonce is biochef.login. and 43 base64url characters. Never an access token: those reach a node only sealed to it, inside a job request.",
         "scheme": "bearer",
         "type": "http"
+      },
+      "NodeCertificate": {
+        "description": "The node's client certificate, as base64 of its DER. The proxy in front sets it from the mTLS handshake, and replaces whatever a client sends. An agent never sends it itself. The coordinator checks its dates, and looks for its SHA-256 on the site list.",
+        "in": "header",
+        "name": "BioChef-Node-Certificate",
+        "type": "apiKey"
       }
     }
   },
   "info": {
-    "summary": "Studies, per-node approvals and jobs that BioChef agents fetch by polling.",
+    "summary": "Carries jobs, study documents and results between members and the nodes' agents.",
     "title": "BioChef Coordinator",
     "version": "0.1.0"
   },
@@ -2095,7 +2197,7 @@
   "paths": {
     "/api/agent/v1/approvals": {
       "post": {
-        "description": "The coordinator knows a decision by the calling node and its decision_id. The agent\nsends a decision again when it cannot tell whether it arrived: one already held\ngets the same answer and is not stored twice. A different decision under a\ndecision_id already held is refused, and the one held stays. The signature is\nchecked against the calling node's signing key on the site list, and decision.node\nmust be that node.",
+        "description": "The studies registry checks the signature with the node's key on the site list and\nkeeps the decision. 204 means it has it: the agent sends a decision again when it cannot\ntell, and one already held changes nothing.",
         "operationId": "post_approval_api_agent_v1_approvals_post",
         "requestBody": {
           "content": {
@@ -2110,6 +2212,26 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The certificate has expired, or is not on the site list."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Its subject is not before the calling node."
           },
           "409": {
             "content": {
@@ -2130,8 +2252,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "There is no site list yet, or a service behind this one does not answer."
           }
         },
+        "security": [
+          {
+            "NodeCertificate": []
+          }
+        ],
         "summary": "A data manager's signed approval, refusal or withdrawal",
         "tags": [
           "agent"
@@ -2140,6 +2277,7 @@
     },
     "/api/agent/v1/poll": {
       "post": {
+        "description": "A task the node lists in active stays its own, even when its lease has run out. One it\naccepted and leaves out of several polls in a row, with no result, has failed. While the\nstudies registry does not answer, tasks go on and nothing waits for approval.",
         "operationId": "poll_api_agent_v1_poll_post",
         "requestBody": {
           "content": {
@@ -2162,6 +2300,16 @@
             },
             "description": "Successful Response"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The certificate has expired, or is not on the site list."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2171,8 +2319,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "There is no site list yet, or a service behind this one does not answer."
           }
         },
+        "security": [
+          {
+            "NodeCertificate": []
+          }
+        ],
         "summary": "Heartbeat: states and capacity go up; tasks, approvals and control messages come down",
         "tags": [
           "agent"
@@ -2201,6 +2364,16 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The certificate has expired, or is not on the site list."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2210,8 +2383,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "There is no site list yet, or a service behind this one does not answer."
           }
         },
+        "security": [
+          {
+            "NodeCertificate": []
+          }
+        ],
         "summary": "The current signed site list",
         "tags": [
           "agent"
@@ -2220,7 +2408,6 @@
     },
     "/api/agent/v1/studies/{study_id}/versions/{version}": {
       "get": {
-        "description": "Only for the nodes the version names.",
         "operationId": "get_study_version_api_agent_v1_studies__study_id__versions__version__get",
         "parameters": [
           {
@@ -2238,6 +2425,8 @@
             "name": "version",
             "required": true,
             "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Version",
               "type": "integer"
             }
@@ -2252,7 +2441,17 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "As its proposer signed it."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The certificate has expired, or is not on the site list."
           },
           "404": {
             "content": {
@@ -2262,7 +2461,7 @@
                 }
               }
             },
-            "description": "Not pending at the calling node, nor approved by it."
+            "description": "No study version that names the calling node has it."
           },
           "422": {
             "content": {
@@ -2273,9 +2472,24 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "There is no site list yet, or a service behind this one does not answer."
           }
         },
-        "summary": "A study version waiting for this node's approval",
+        "security": [
+          {
+            "NodeCertificate": []
+          }
+        ],
+        "summary": "A study version that names this node",
         "tags": [
           "agent"
         ]
@@ -2283,7 +2497,7 @@
     },
     "/api/agent/v1/studies/{study_id}/versions/{version}/acceptances": {
       "get": {
-        "description": "Only acceptances that name the calling node, and only its own sealed token. The node\nchecks each acceptance's signature with the member's signing key in the study version,\nand the token against its hash, before it opens the token.",
+        "description": "Every member's, those who only receive results too, and only the calling node's own\nsealed token where there is one. The node checks each acceptance's signature with the\nmember's signing key, and a token against its hash, before it opens it.",
         "operationId": "list_acceptances_api_agent_v1_studies__study_id__versions__version__acceptances_get",
         "parameters": [
           {
@@ -2301,6 +2515,8 @@
             "name": "version",
             "required": true,
             "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Version",
               "type": "integer"
             }
@@ -2314,12 +2530,22 @@
                   "items": {
                     "$ref": "#/components/schemas/NodeAcceptance"
                   },
-                  "title": "Response List Acceptances Api Agent V1 Studies  Study Id  Versions  Version  Acceptances Get",
+                  "title": "Response 200 List Acceptances Api Agent V1 Studies  Study Id  Versions  Version  Acceptances Get",
                   "type": "array"
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Each as the member signed it."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The certificate has expired, or is not on the site list."
           },
           "404": {
             "content": {
@@ -2329,7 +2555,7 @@
                 }
               }
             },
-            "description": "Not pending at the calling node, nor approved by it."
+            "description": "No study version that names the calling node has it."
           },
           "422": {
             "content": {
@@ -2340,9 +2566,114 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "There is no site list yet, or a service behind this one does not answer."
           }
         },
-        "summary": "The members' acceptances of a study version, each with this node's sealed token",
+        "security": [
+          {
+            "NodeCertificate": []
+          }
+        ],
+        "summary": "The members' acceptances of a study version",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/agent/v1/studies/{study_id}/versions/{version}/joining": {
+      "get": {
+        "description": "The node recomputes the study's id from the draft, and checks that each member other\nthan the proposer asked to join with the keys the version lists.",
+        "operationId": "get_joining_api_agent_v1_studies__study_id__versions__version__joining_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Joining"
+                }
+              }
+            },
+            "description": "Each as the person signed it."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The certificate has expired, or is not on the site list."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No study version that names the calling node has it."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "There is no site list yet, or a service behind this one does not answer."
+          }
+        },
+        "security": [
+          {
+            "NodeCertificate": []
+          }
+        ],
+        "summary": "The study's draft and the join requests its proposer accepted",
         "tags": [
           "agent"
         ]
@@ -2393,6 +2724,16 @@
             },
             "description": "Successful Response"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The certificate has expired, or is not on the site list."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -2401,7 +2742,7 @@
                 }
               }
             },
-            "description": "Not a task of the calling node, not its current attempt, or the attempt's lease is no longer valid. An attempt has one lease at a time, so the path names it."
+            "description": "Not a task handed to the calling node, not its current attempt, or the coordinator gave the attempt up."
           },
           "409": {
             "content": {
@@ -2411,7 +2752,7 @@
                 }
               }
             },
-            "description": "Released, but nothing was uploaded, or the upload is not the ciphertext_digest and ciphertext_size the statement names."
+            "description": "Released, but what was uploaded is not the ciphertext_digest and ciphertext_size the statement names; or the job was canceled."
           },
           "422": {
             "content": {
@@ -2422,8 +2763,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "There is no site list yet, or a service behind this one does not answer."
           }
         },
+        "security": [
+          {
+            "NodeCertificate": []
+          }
+        ],
         "summary": "Commit the partial with the node's signed statement",
         "tags": [
           "agent"
@@ -2432,7 +2788,7 @@
     },
     "/api/agent/v1/tasks/{task_id}/attempts/{attempt}/decision": {
       "post": {
-        "description": "A refusal is final for that request at that node: the same request delivered again\ngets the same refusal. The same verdict sent again changes nothing.",
+        "description": "A refusal is final for that request at that node, and ends the task. The same verdict\nsent again changes nothing.",
         "operationId": "post_task_decision_api_agent_v1_tasks__task_id__attempts__attempt__decision_post",
         "parameters": [
           {
@@ -2468,6 +2824,16 @@
           "204": {
             "description": "Successful Response"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The certificate has expired, or is not on the site list."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -2476,7 +2842,7 @@
                 }
               }
             },
-            "description": "Not a task of the calling node, not its current attempt, or the attempt's lease is no longer valid. An attempt has one lease at a time, so the path names it."
+            "description": "Not a task handed to the calling node, not its current attempt, or the coordinator gave the attempt up."
           },
           "409": {
             "content": {
@@ -2486,7 +2852,7 @@
                 }
               }
             },
-            "description": "This attempt already has a different verdict, or this node already sent a different decision under the refusal's decision_id."
+            "description": "This attempt already has a different verdict."
           },
           "422": {
             "content": {
@@ -2497,8 +2863,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "There is no site list yet, or a service behind this one does not answer."
           }
         },
+        "security": [
+          {
+            "NodeCertificate": []
+          }
+        ],
         "summary": "Accept or refuse a delivered task after the local checks",
         "tags": [
           "agent"
@@ -2507,7 +2888,7 @@
     },
     "/api/agent/v1/tasks/{task_id}/attempts/{attempt}/events": {
       "post": {
-        "description": "The same state also arrives in the next poll, so a lost event only costs delay.",
+        "description": "The same state also arrives in the next poll, so a lost event only costs delay. An\nevent whose seq is not newer than the last one changes nothing.",
         "operationId": "post_task_event_api_agent_v1_tasks__task_id__attempts__attempt__events_post",
         "parameters": [
           {
@@ -2543,6 +2924,16 @@
           "204": {
             "description": "Successful Response"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The certificate has expired, or is not on the site list."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -2551,7 +2942,7 @@
                 }
               }
             },
-            "description": "Not a task of the calling node, not its current attempt, or the attempt's lease is no longer valid. An attempt has one lease at a time, so the path names it."
+            "description": "Not a task handed to the calling node, not its current attempt, or the coordinator gave the attempt up."
           },
           "422": {
             "content": {
@@ -2562,8 +2953,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "There is no site list yet, or a service behind this one does not answer."
           }
         },
+        "security": [
+          {
+            "NodeCertificate": []
+          }
+        ],
         "summary": "Report a state change at once instead of on the next poll",
         "tags": [
           "agent"
@@ -2572,7 +2978,7 @@
     },
     "/api/agent/v1/tasks/{task_id}/attempts/{attempt}/partial": {
       "put": {
-        "description": "The age ciphertext in its binary form. The coordinator checks the lease and\nContent-Digest. Uploading the same bytes again changes nothing.",
+        "description": "The age ciphertext in its binary form. Uploading the same bytes again changes\nnothing.",
         "operationId": "put_partial_api_agent_v1_tasks__task_id__attempts__attempt__partial_put",
         "parameters": [
           {
@@ -2620,6 +3026,26 @@
           "204": {
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The body is not what Content-Digest names."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The certificate has expired, or is not on the site list."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -2628,7 +3054,7 @@
                 }
               }
             },
-            "description": "Not a task of the calling node, not its current attempt, or the attempt's lease is no longer valid. An attempt has one lease at a time, so the path names it."
+            "description": "Not a task handed to the calling node, not its current attempt, or the coordinator gave the attempt up."
           },
           "409": {
             "content": {
@@ -2638,7 +3064,7 @@
                 }
               }
             },
-            "description": "Different bytes were already uploaded."
+            "description": "Different bytes were already uploaded, or the job was canceled."
           },
           "422": {
             "content": {
@@ -2648,9 +3074,24 @@
                 }
               }
             },
-            "description": "The request is not valid."
+            "description": "Larger than the coordinator takes: final."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "There is no site list yet, or a service behind this one does not answer."
           }
         },
+        "security": [
+          {
+            "NodeCertificate": []
+          }
+        ],
         "summary": "Upload the encrypted partial",
         "tags": [
           "agent"
@@ -2667,6 +3108,7 @@
             "name": "digest",
             "required": true,
             "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Digest",
               "type": "string"
             }
@@ -2681,7 +3123,17 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "As the member added it."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The certificate has expired, or is not on the site list."
           },
           "404": {
             "content": {
@@ -2691,7 +3143,7 @@
                 }
               }
             },
-            "description": "Not pending at the calling node, nor approved by it."
+            "description": "No study version that names the calling node has it."
           },
           "422": {
             "content": {
@@ -2702,8 +3154,23 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "There is no site list yet, or a service behind this one does not answer."
           }
         },
+        "security": [
+          {
+            "NodeCertificate": []
+          }
+        ],
         "summary": "A workflow waiting for this node's approval",
         "tags": [
           "agent"
@@ -2745,6 +3212,16 @@
             },
             "description": "No valid ID token."
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such job, or not one the caller may read."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2779,6 +3256,7 @@
     },
     "/api/v1/jobs/{job_id}/cancel": {
       "post": {
+        "description": "Only the member who submitted it. What was delivered before stays.",
         "operationId": "cancel_job_api_v1_jobs__job_id__cancel_post",
         "parameters": [
           {
@@ -2811,6 +3289,16 @@
               }
             },
             "description": "No valid ID token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such job, or not one the caller may read."
           },
           "422": {
             "content": {
@@ -2846,6 +3334,7 @@
     },
     "/api/v1/jobs/{job_id}/events": {
       "get": {
+        "description": "The job's state now, then again at each change, until no task can change any more.",
         "operationId": "job_events_api_v1_jobs__job_id__events_get",
         "parameters": [
           {
@@ -2901,6 +3390,16 @@
             },
             "description": "No valid ID token."
           },
+          "404": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such job, or not one the caller may read."
+          },
           "422": {
             "content": {
               "text/event-stream": {
@@ -2935,7 +3434,7 @@
     },
     "/api/v1/jobs/{job_id}/partials": {
       "get": {
-        "description": "Only for the result recipients the approved study version names: the member who\nsubmitted the job, or every member when result_recipients is all_members.",
+        "description": "Those committed so far, each with the node's signed statement: the member who submitted\nthe job reads them, or every member when the study version says all_members.",
         "operationId": "list_partials_api_v1_jobs__job_id__partials_get",
         "parameters": [
           {
@@ -2973,6 +3472,16 @@
             },
             "description": "No valid ID token."
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such job, or not one the caller may read."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3007,6 +3516,7 @@
     },
     "/api/v1/sites": {
       "get": {
+        "description": "online, it polled in time; degraded, so too, but its agent reports an error or takes no\nwork; offline, it has not polled for a while, or never.",
         "operationId": "list_sites_api_v1_sites_get",
         "responses": {
           "200": {
@@ -3065,142 +3575,9 @@
         ]
       }
     },
-    "/api/v1/studies": {
-      "post": {
-        "operationId": "propose_study_api_v1_studies_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StudyVersion"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyVersionStatus"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No valid ID token."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The request is not valid."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
-          }
-        },
-        "security": [
-          {
-            "IdToken": []
-          }
-        ],
-        "summary": "Propose a study",
-        "tags": [
-          "researcher"
-        ]
-      }
-    },
-    "/api/v1/studies/{study_id}": {
-      "get": {
-        "operationId": "get_study_api_v1_studies__study_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "study_id",
-            "required": true,
-            "schema": {
-              "pattern": "^sha256:[0-9a-f]{64}$",
-              "title": "Study Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Study"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No valid ID token."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The request is not valid."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
-          }
-        },
-        "security": [
-          {
-            "IdToken": []
-          }
-        ],
-        "summary": "A study's versions and each node's approval",
-        "tags": [
-          "researcher"
-        ]
-      }
-    },
     "/api/v1/studies/{study_id}/jobs": {
       "post": {
+        "description": "Every well-formed submission is queued: whether the member, the node and the workflow\nbelong to the study is for each node to check. A task waits for its node until its\nnot_after. Sending the same submission again, with the bytes signed the first time,\nreturns the same job and queues nothing. A submission that was refused leaves its\nrequest_id free.",
         "operationId": "submit_job_api_v1_studies__study_id__jobs_post",
         "parameters": [
           {
@@ -3245,6 +3622,26 @@
             },
             "description": "No valid ID token."
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "This request_id was used for another job."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The submission is too large."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3272,407 +3669,6 @@
           }
         ],
         "summary": "Submit a job",
-        "tags": [
-          "researcher"
-        ]
-      }
-    },
-    "/api/v1/studies/{study_id}/versions": {
-      "post": {
-        "operationId": "propose_study_version_api_v1_studies__study_id__versions_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "study_id",
-            "required": true,
-            "schema": {
-              "pattern": "^sha256:[0-9a-f]{64}$",
-              "title": "Study Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StudyVersion"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StudyVersionStatus"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No valid ID token."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The request is not valid."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
-          }
-        },
-        "security": [
-          {
-            "IdToken": []
-          }
-        ],
-        "summary": "Propose a new version of a study; the nodes approve it again",
-        "tags": [
-          "researcher"
-        ]
-      }
-    },
-    "/api/v1/studies/{study_id}/versions/{version}/acceptances": {
-      "post": {
-        "description": "The caller must be the acceptance's member, and a member who can run jobs in that\nversion. Its digest must be the version's, and its nodes ones the version names. The\ncoordinator never opens a sealed token. Sending the same acceptance again changes\nnothing; a later one replaces it at the nodes.",
-        "operationId": "accept_study_version_api_v1_studies__study_id__versions__version__acceptances_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "study_id",
-            "required": true,
-            "schema": {
-              "pattern": "^sha256:[0-9a-f]{64}$",
-              "title": "Study Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "version",
-            "required": true,
-            "schema": {
-              "title": "Version",
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AcceptanceSubmission"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Acceptance"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No valid ID token."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "This member already sent an acceptance with the same at and different contents."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The request is not valid."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
-          }
-        },
-        "security": [
-          {
-            "IdToken": []
-          }
-        ],
-        "summary": "Accept a study version, with a sealed token for each node the member runs on",
-        "tags": [
-          "researcher"
-        ]
-      }
-    },
-    "/api/v1/studies/{study_id}/workflows": {
-      "get": {
-        "operationId": "list_workflows_api_v1_studies__study_id__workflows_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "study_id",
-            "required": true,
-            "schema": {
-              "pattern": "^sha256:[0-9a-f]{64}$",
-              "title": "Study Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/WorkflowStatus"
-                  },
-                  "title": "Response List Workflows Api V1 Studies  Study Id  Workflows Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No valid ID token."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The request is not valid."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
-          }
-        },
-        "security": [
-          {
-            "IdToken": []
-          }
-        ],
-        "summary": "A study's workflows and their approvals",
-        "tags": [
-          "researcher"
-        ]
-      },
-      "post": {
-        "operationId": "add_workflow_api_v1_studies__study_id__workflows_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "study_id",
-            "required": true,
-            "schema": {
-              "pattern": "^sha256:[0-9a-f]{64}$",
-              "title": "Study Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AddWorkflow"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkflowStatus"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No valid ID token."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The request is not valid."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
-          }
-        },
-        "security": [
-          {
-            "IdToken": []
-          }
-        ],
-        "summary": "Add a workflow to an approved study version",
-        "tags": [
-          "researcher"
-        ]
-      }
-    },
-    "/api/v1/studies/{study_id}/workflows/{digest}/withdraw": {
-      "post": {
-        "operationId": "withdraw_workflow_api_v1_studies__study_id__workflows__digest__withdraw_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "study_id",
-            "required": true,
-            "schema": {
-              "pattern": "^sha256:[0-9a-f]{64}$",
-              "title": "Study Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "digest",
-            "required": true,
-            "schema": {
-              "title": "Digest",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkflowStatus"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No valid ID token."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The request is not valid."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
-          }
-        },
-        "security": [
-          {
-            "IdToken": []
-          }
-        ],
-        "summary": "Withdraw a workflow from new jobs",
         "tags": [
           "researcher"
         ]

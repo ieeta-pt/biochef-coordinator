@@ -8,10 +8,9 @@ import pytest
 import rfc8785
 from pydantic import ValidationError
 
-from coordinator.agent import study_version
 from coordinator.models import (
     MAX_PAYLOAD_CHARS,
-    AcceptanceSubmission,
+    Acceptance,
     Approval,
     JobSubmission,
     Member,
@@ -26,15 +25,16 @@ from coordinator.models import (
     TaskRefusal,
 )
 from tests.documents import (
+    DIGEST,
     MEMBER_KEYS,
     SEALED,
     SEALED_DIGEST,
     SIGNATURE,
-    STUDY_ID,
-    acceptance_submission,
+    acceptance,
     node_decision,
     request_refusal,
     statement,
+    study,
     task,
 )
 
@@ -90,7 +90,9 @@ def test_a_result_key_in_uppercase_is_refused():
     "decision",
     [
         node_decision(at="2026-10-29T00:00:00.000Z"),
-        node_decision(subject_type="workflow_version", user="agent", dac_confirmed=None),
+        node_decision(
+            subject_type="workflow_version", user="agent", dac_confirmed=None, study_digest=DIGEST
+        ),
         node_decision(action="withdraw", reason="superseded", dac_confirmed=None),
     ],
     ids=["study approval", "workflow approval by the agent", "superseded withdrawal"],
@@ -127,13 +129,30 @@ def test_a_decision_time_without_its_zone_is_refused():
     "decision",
     [
         {k: v for k, v in node_decision().items() if k != "dac_confirmed"},
-        node_decision(subject_type="workflow_version"),
+        node_decision(subject_type="workflow_version", study_digest=DIGEST),
         node_decision(action="refuse"),
     ],
     ids=["study approval without it", "workflow approval with it", "study refusal with it"],
 )
 def test_dac_confirmed_comes_with_a_study_approval_and_nothing_else(decision):
     with pytest.raises(ValidationError, match="dac_confirmed"):
+        Approval.model_validate({"decision_id": 1, "decision": decision, "signature": SIGNATURE})
+
+
+@pytest.mark.parametrize(
+    "decision",
+    [
+        {
+            k: v
+            for k, v in node_decision(subject_type="workflow_version").items()
+            if k != "dac_confirmed"
+        },
+        node_decision(study_digest=DIGEST),
+    ],
+    ids=["workflow approval without it", "study approval with it"],
+)
+def test_study_digest_comes_with_a_workflow_decision_and_nothing_else(decision):
+    with pytest.raises(ValidationError, match="study_digest"):
         Approval.model_validate({"decision_id": 1, "decision": decision, "signature": SIGNATURE})
 
 
@@ -224,7 +243,7 @@ def test_the_decision_is_not_outside_the_signed_statement():
 
 def partial(decision, ciphertext):
     return {
-        "node": "biodata-pt",
+        "node": "node-a",
         "attempt": 1,
         "statement": statement(decision),
         "signature": SIGNATURE,
@@ -280,7 +299,7 @@ CARRIERS = pytest.mark.parametrize("model", [SignedJobRequest, TaskEnvelope])
 
 def sent(model, sealed_token=None, ciphertext=None, **job_request):
     """One node's request as the editor submits it, or as the coordinator delivers it."""
-    document = task("biodata-pt", **job_request)
+    document = task("node-a", **job_request)
     if sealed_token is not None:
         document["sealed_token"] = sealed_token
     if ciphertext is not None:
@@ -336,10 +355,6 @@ def test_a_payload_past_its_limit_is_refused(model):
 # Study versions: who can run jobs, until when, and the proposer's signature.
 
 
-def study(**changes):
-    return dump(study_version(STUDY_ID, 3)) | changes
-
-
 def test_a_study_version_with_a_result_only_member_comes_back_as_signed():
     signed = rfc8785.dumps(study(ends_at="2027-06-30T00:00:00.000Z"))
     document = StudyVersion.model_validate(json.loads(signed))
@@ -392,45 +407,27 @@ def test_a_result_only_member_has_no_login_token_and_no_signing_key(field, value
         StudyVersion.model_validate(study(members=study()["members"][:2] + [member]))
 
 
-# Acceptances: each sealed token is the one the member signed for.
+# Acceptances: every member signs one, with or without a token for a node.
 
 
-def test_an_acceptance_with_the_tokens_it_names_is_accepted():
-    AcceptanceSubmission.model_validate(acceptance_submission())
-
-
-@pytest.mark.parametrize(
-    ("tokens", "changes", "message"),
-    [
-        ({"biodata-pt": {"enc": "age-x25519", "ciphertext": "YWdl"}}, {}, "not the one"),
-        ({"biodata-pt": {"enc": "age-x25519", "ciphertext": "not base64!"}}, {}, "base64"),
-        ({}, {}, "one sealed token"),
-        (None, {"sealed_tokens": {}}, "at least 1"),
-        (
-            {"ifb-fr": {"enc": "age-x25519", "ciphertext": SEALED}},
-            {},
-            "one sealed token",
-        ),
-    ],
-    ids=["another token", "not base64", "missing token", "no nodes", "another node"],
-)
-def test_an_acceptance_whose_tokens_disagree_is_refused(tokens, changes, message):
-    with pytest.raises(ValidationError, match=message):
-        AcceptanceSubmission.model_validate(acceptance_submission(tokens, **changes))
+@pytest.mark.parametrize("tokens", [{}, {"node-a": SEALED_DIGEST}], ids=["no token", "a token"])
+def test_an_acceptance_comes_back_byte_for_byte_as_the_member_signed_it(tokens):
+    signed = rfc8785.dumps(acceptance(sealed_tokens=tokens, at="2026-11-29T10:00:00.000+00:00"))
+    assert rfc8785.dumps(dump(Acceptance.model_validate(json.loads(signed)))) == signed
 
 
 @pytest.mark.parametrize(
     "changes",
     [
         {"digest": "sha256:" + "A" * 64},
-        {"sealed_tokens": {"biodata-pt": SEALED_DIGEST[:-1]}},
-        {"licenses": {"biodata-pt": [{"id": 7, "digest": "ab" * 32}]}},
+        {"sealed_tokens": {"node-a": SEALED_DIGEST[:-1]}},
+        {"licenses": {"node-a": [{"id": 7, "digest": "ab" * 32}]}},
     ],
     ids=["study digest in uppercase", "token digest too short", "license digest without sha256:"],
 )
 def test_a_digest_is_sha256_and_64_lowercase_hex_digits(changes):
     with pytest.raises(ValidationError, match="should match pattern"):
-        AcceptanceSubmission.model_validate(acceptance_submission(**changes))
+        Acceptance.model_validate(acceptance(**changes))
 
 
 # Licenses: a node accepts in REMS only those the member names, per node.
@@ -439,80 +436,58 @@ LICENSE = {"id": 7, "digest": "sha256:" + "ab" * 32}
 
 
 def test_an_acceptance_names_no_licenses_unless_given():
-    parsed = AcceptanceSubmission.model_validate(acceptance_submission())
-    assert parsed.acceptance.licenses == {}
-    assert "licenses" not in parsed.acceptance.model_dump(exclude_unset=True)
+    parsed = Acceptance.model_validate(acceptance())
+    assert parsed.licenses == {}
+    assert "licenses" not in parsed.model_dump(exclude_unset=True)
 
 
-def test_an_acceptance_names_the_licenses_it_accepts_per_node():
-    parsed = AcceptanceSubmission.model_validate(
-        acceptance_submission(licenses={"biodata-pt": [LICENSE, LICENSE | {"id": 8}]})
+def test_a_member_who_only_receives_results_names_licenses_and_no_token():
+    parsed = Acceptance.model_validate(
+        acceptance(sealed_tokens={}, licenses={"node-a": [LICENSE, LICENSE | {"id": 8}]})
     )
-    assert [lic.id for lic in parsed.acceptance.licenses["biodata-pt"]] == [7, 8]
+    assert [lic.id for lic in parsed.licenses["node-a"]] == [7, 8]
 
 
 @pytest.mark.parametrize(
     ("licenses", "message"),
     [
-        ({"ifb-fr": [LICENSE]}, "only for nodes"),
-        ({"biodata-pt": [LICENSE, LICENSE]}, "named once"),
-        ({"biodata-pt": [LICENSE | {"id": "7"}]}, "valid integer"),
-        ({"biodata-pt": [LICENSE | {"text": "I agree"}]}, "Extra inputs"),
-        ({"biodata-pt": [{"id": 7}]}, "digest"),
+        ({"node-a": [LICENSE, LICENSE]}, "named once"),
+        ({"node-a": [LICENSE | {"id": "7"}]}, "valid integer"),
+        ({"node-a": [LICENSE | {"text": "I agree"}]}, "Extra inputs"),
+        ({"node-a": [{"id": 7}]}, "digest"),
     ],
-    ids=["another node", "twice", "id as text", "unknown field", "no digest"],
+    ids=["twice", "id as text", "unknown field", "no digest"],
 )
 def test_an_acceptance_with_bad_licenses_is_refused(licenses, message):
     with pytest.raises(ValidationError, match=message):
-        AcceptanceSubmission.model_validate(acceptance_submission(licenses=licenses))
+        Acceptance.model_validate(acceptance(licenses=licenses))
 
 
-# Limits: the coordinator never stores an unbounded acceptance.
-
-
-def bounded(nodes=1, node_chars=10, licenses=0, member="m-02", ciphertext=SEALED):
-    """An acceptance with this many nodes, each with its token, and licenses at the first."""
-    names = [f"{i:02}".ljust(node_chars, "n") for i in range(nodes)]
-    digest = "sha256:" + hashlib.sha256(base64.b64decode(ciphertext)).hexdigest()
-    return acceptance_submission(
-        {name: {"enc": "age-x25519", "ciphertext": ciphertext} for name in names},
-        member=member,
-        sealed_tokens={name: digest for name in names},
-        licenses={names[0]: [LICENSE | {"id": i} for i in range(licenses)]},
-    )
+def many(count, value):
+    return {f"{i:02}": value for i in range(count)}
 
 
 def test_an_acceptance_at_every_limit_is_accepted():
-    longest = base64.b64encode(bytes(12_288)).decode()
-    assert len(longest) == 16_384
-    AcceptanceSubmission.model_validate(
-        bounded(nodes=64, node_chars=64, licenses=32, member="m" * 64, ciphertext=longest)
+    Acceptance.model_validate(
+        acceptance(
+            member="m" * 64,
+            sealed_tokens=many(64, SEALED_DIGEST),
+            licenses=many(64, [LICENSE | {"id": i} for i in range(32)]),
+        )
     )
 
 
 @pytest.mark.parametrize(
-    "document",
+    "changes",
     [
-        bounded(member="m" * 65),
-        bounded(node_chars=65),
-        acceptance_submission({}, sealed_tokens={f"{i:02}": SEALED_DIGEST for i in range(65)}),
-        bounded(licenses=33),
-        bounded(ciphertext=base64.b64encode(bytes(12_291)).decode()),
-        acceptance_submission(
-            {f"{i:02}": {"enc": "age-x25519", "ciphertext": SEALED} for i in range(65)}
-        ),
-        acceptance_submission(licenses={f"{i:02}": [LICENSE] for i in range(65)}),
+        {"member": "m" * 65},
+        {"sealed_tokens": {"n" * 65: SEALED_DIGEST}},
+        {"sealed_tokens": many(65, SEALED_DIGEST)},
+        {"licenses": {"node-a": [LICENSE | {"id": i} for i in range(33)]}},
+        {"licenses": many(65, [LICENSE])},
     ],
-    ids=[
-        "member id",
-        "node name",
-        "nodes",
-        "licenses at a node",
-        "sealed token",
-        "tokens sent",
-        "nodes with licenses",
-    ],
+    ids=["member id", "node name", "nodes", "licenses at a node", "nodes with licenses"],
 )
-def test_an_acceptance_past_a_limit_is_refused(document):
+def test_an_acceptance_past_a_limit_is_refused(changes):
     with pytest.raises(ValidationError, match="at most"):
-        AcceptanceSubmission.model_validate(document)
+        Acceptance.model_validate(acceptance(**changes))
