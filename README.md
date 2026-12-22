@@ -17,6 +17,12 @@ docker compose --env-file .env -f infra/docker/compose.yaml up --build
 
 The service answers on http://localhost:8000, and `GET /healthz` reports whether it can reach its database.
 
+If you started it before the Docker files moved to `infra/docker`, stop that stack once, because it still holds port 5432. Your data stays, since the database's volume keeps its name:
+
+```sh
+docker compose -p biochef-coordinator down
+```
+
 ## Develop
 
 You need [uv](https://docs.astral.sh/uv/) and Docker. uv installs Python 3.12 and the dependencies:
