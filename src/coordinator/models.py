@@ -825,6 +825,7 @@ RefusalReason = Literal[
     "key_not_listed",
     "wrong_node",
     "study_not_approved",
+    "study_ended",
     "workflow_not_approved",
     "dataset_not_in_study",
     "expired",
@@ -862,6 +863,10 @@ class RequestRefusal(NodeDecision):
         "bad_signature, the signature does not verify; key_not_listed, the signature is valid "
         "and a newer version of the study took the member out or replaced their signing key or "
         "their result key, so sending the same request again does not help. "
+        "Check 3 tells two cases apart: study_not_approved, the node has not approved the "
+        "version the request names; study_ended, the node approved it and its ends_at has "
+        "passed, so sending the request again does not help and the study needs a new version "
+        "with another end date. "
         "Check 10 tells three cases apart, because "
         "each asks something different of the member: token_invalid, the request's token "
         "could not be used (missing, expired while the request waited, not theirs, or refused "

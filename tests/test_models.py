@@ -162,6 +162,11 @@ def test_a_refusal_is_a_known_code_on_a_request_with_no_digest(changes):
         TaskRefusal.model_validate(refusal(**changes))
 
 
+def test_a_request_under_a_study_that_has_ended_is_refused_with_its_own_code():
+    refused = TaskRefusal.model_validate(refusal(reason="study_ended"))
+    assert refused.decision.reason == "study_ended"
+
+
 def test_a_failed_state_and_only_a_failed_state_has_a_reason():
     TaskEvent.model_validate(
         {"seq": 1, "at": "2026-11-26T10:00:00Z", "state": "failed", "reason": "executor_error"}
