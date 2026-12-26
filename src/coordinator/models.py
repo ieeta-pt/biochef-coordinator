@@ -652,11 +652,14 @@ MAX_STEPS = 1000
 
 
 class Step(BaseModel):
-    """The step a run is on: the number-th of `of`, since a moment the node gives."""
+    """The step a run is on: the first of its steps that has not finished, or the one that
+    failed. Steps can run at the same time, so a later one may be running already. The node
+    and the editor count them in the same order: each step after those that feed it, and,
+    among those that could come next, the one with the lowest id first."""
 
     number: int = Field(ge=1, le=MAX_STEPS)
     of: int = Field(ge=1, le=MAX_STEPS)
-    since: AwareDatetime = Field(description="When this step began, by the node's clock.")
+    since: AwareDatetime = Field(description="When the run came to this step, by the node's clock.")
 
     @model_validator(mode="after")
     def _number_within_of(self) -> Self:
@@ -934,7 +937,7 @@ class TaskEvent(BaseModel):
         None, description="Only when failed, and then required. Never free text."
     )
     step: Step | None = Field(
-        None, description="While running, the step the run is on; when failed, where it stopped."
+        None, description="While running, the step the run is on; when failed, the one that failed."
     )
 
     @model_validator(mode="after")
@@ -986,9 +989,8 @@ class TaskState(BaseModel):
     )
     step: Step | None = Field(
         None,
-        description="The last step its node said the run was on: where it is while running, "
-        "where it stopped once failed, and the last one after that. Absent when the node "
-        "never said.",
+        description="The step its node last said: the one the run is on, the one that failed "
+        "once it failed, and the last one after any other end. Absent when the node never said.",
     )
 
 

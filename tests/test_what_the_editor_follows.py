@@ -56,16 +56,19 @@ def stepped(ana, job):  # noqa: F811
 # The list
 
 
-def test_the_list_has_only_my_jobs_newest_first(world, ana, bruno):  # noqa: F811
+def test_the_list_has_only_my_jobs_newest_first(world, ana, bruno, a):  # noqa: F811
     mine = []
     for number in range(3):
         mine.append(submitted(ana.submit("node-a", request_id=f"rq_{number}")))
         world.clock.pass_(seconds=1)
+        if number == 0:
+            a.take()
     submitted(bruno.submit("node-a", request_id="rq_theirs"))
     listed = jobs_of(world, ANA)
     assert listed.status_code == 200, listed.text
     assert [job["job_id"] for job in listed.json()] == mine[::-1]
-    assert listed.json()[0] == ana.job(mine[2])
+    assert listed.json() == [ana.job(job) for job in mine[::-1]]
+    assert [job["tasks"][0]["state"] for job in listed.json()] == ["queued", "queued", "running"]
     assert [job["request_id"] for job in jobs_of(world, BRUNO).json()] == ["rq_theirs"]
 
 
@@ -121,6 +124,26 @@ def test_a_late_poll_with_an_earlier_step_does_not_go_back(ana, a):  # noqa: F81
     event = {"seq": 1, "at": "2026-12-26T10:06:00Z", "state": "running"}
     a.on(held, "events", event | {"step": step(1, since="2026-12-26T10:01:00Z")})
     assert stepped(ana, job) == (2, 3)
+
+
+def test_a_step_that_began_before_the_one_held_still_follows_it(ana, a):  # noqa: F811
+    """Steps can run at the same time: step 3 began first, and step 2 finished after."""
+    job = submitted(ana.submit("node-a"))
+    held = a.take()
+    poll(a, held, step=step(2, since="2026-12-26T10:05:00Z"))
+    poll(a, held, step=step(3, since="2026-12-26T10:01:00Z"))
+    assert task_of(ana, job)["step"] == step(3, since="2026-12-26T10:01:00Z")
+
+
+@pytest.mark.parametrize("number", [1, 3])
+def test_the_step_that_failed_is_the_one_that_stays(ana, a, number):  # noqa: F811
+    job = submitted(ana.submit("node-a"))
+    held = a.take()
+    poll(a, held, step=step(2, since="2026-12-26T10:05:00Z"))
+    failed = {"seq": 1, "at": "2026-12-26T10:09:00Z", "state": "failed"}
+    failed |= {"reason": "executor_error", "step": step(number, since="2026-12-26T10:01:00Z")}
+    assert a.on(held, "events", failed).status_code == 204
+    assert stepped(ana, job) == (number, 3)
 
 
 def test_the_last_step_stays_at_the_barrier_and_once_delivered(ana, a):  # noqa: F811
