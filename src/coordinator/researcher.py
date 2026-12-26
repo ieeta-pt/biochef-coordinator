@@ -7,8 +7,9 @@ import asyncio
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.sse import EventSourceResponse
+from pydantic import AwareDatetime
 
 from coordinator import jobs
 from coordinator.auth import (
@@ -108,6 +109,28 @@ async def submit_job(
     async with state.sessions.begin() as session:
         made = await jobs.submit(session, job, member, state.sites.current if state.sites else None)
         return await jobs.state_of(session, made)
+
+
+@router.get(
+    "/studies/{study_id}/jobs",
+    summary="The caller's own jobs in a study, newest first",
+    response_model_exclude_unset=True,
+)
+async def list_jobs(
+    study_id: Digest,
+    member: CurrentMember,
+    request: Request,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    before: Annotated[
+        AwareDatetime | None, Query(description="Only jobs submitted before this moment.")
+    ] = None,
+) -> list[JobState]:
+    """Only the jobs the caller submitted: those of other members are not listed, nor
+    counted. To read further back, send the submitted_at of the last one as before. The
+    coordinator does not know which studies exist, so a study it has no job of gives an
+    empty list."""
+    async with request.app.state.sessions() as session:
+        return await jobs.jobs_of(session, study_id, member, limit, before)
 
 
 @router.get(
