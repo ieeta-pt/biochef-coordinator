@@ -13,9 +13,10 @@ from urllib.parse import quote
 import httpx2
 import jwt
 from fastapi import HTTPException, Request
+from pydantic import ValidationError
 
 from coordinator.config import Settings
-from coordinator.models import NewAcceptance, PendingApproval
+from coordinator.models import NewAcceptance, PendingApproval, StudyEnd
 
 TIMEOUT_S = 10
 PASSED_ON = {404, 409, 422}
@@ -58,18 +59,25 @@ class Studies:
             raise Unreachable
         return answer.content
 
-    async def pending(self, node: str) -> tuple[list[PendingApproval], list[NewAcceptance]]:
+    async def pending(
+        self, node: str
+    ) -> tuple[list[PendingApproval], list[NewAcceptance], list[StudyEnd]]:
         """What waits for the node. A node fetches all the acceptances of a version at once,
-        so there is one entry per version."""
+        so there is one entry per version. The ends are read apart, one by one, so that a bad
+        one costs the node neither the others nor its approvals."""
         answer = await self._call("GET", f"/nodes/{quote(node, safe='')}/pending")
         try:
             waiting = json.loads(answer)
+        except ValueError:
+            waiting = None
+        ends = _ends(waiting, node)
+        try:
             approvals = [PendingApproval(**item) for item in waiting["pending_approvals"]]
             found = [NewAcceptance(**item) for item in waiting["acceptances"]]
         except (ValueError, KeyError, TypeError):
             logger.warning("the studies registry's list for %s is not one", node)
-            raise Unreachable from None
-        return approvals, list({(a.study_id, a.version): a for a in found}.values())
+            return [], [], ends
+        return approvals, list({(a.study_id, a.version): a for a in found}.values()), ends
 
     async def version(self, node: str, study_id: str, version: int) -> bytes:
         return await self._call("GET", self._version(node, study_id, version))
@@ -112,6 +120,21 @@ class Studies:
                 entry["result_key"] in listed and _login(entry) == person for entry in people
             )
         return False
+
+
+def _ends(waiting: Any, node: str) -> list[StudyEnd]:
+    """The registry's ends for the node. One it left out, as before there were any, is none."""
+    listed = waiting.get("ends", []) if isinstance(waiting, dict) else []
+    if not isinstance(listed, list):
+        logger.warning("the studies registry's ends for %s are not a list", node)
+        return []
+    ends = []
+    for item in listed:
+        try:
+            ends.append(StudyEnd.model_validate(item))
+        except ValidationError:
+            logger.warning("the studies registry sent %s an end that is not one", node)
+    return ends
 
 
 def _login(entry: dict) -> str:

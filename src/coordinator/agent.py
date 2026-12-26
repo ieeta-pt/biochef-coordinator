@@ -105,12 +105,12 @@ async def poll(
 ) -> PollResponse:
     """A task the node lists in active stays its own, even when its lease has run out. One it
     accepted and leaves out of several polls in a row, with no result, has failed. While the
-    studies registry does not answer, tasks go on and nothing waits for approval."""
+    studies registry does not answer, tasks go on, and no approvals or ends come down."""
     settings = request.app.state.settings
     try:
-        approvals, acceptances = await studies.pending(node)
+        approvals, acceptances, ends = await studies.pending(node)
     except HTTPException:
-        approvals, acceptances = [], []
+        approvals, acceptances, ends = [], [], []
     # Last, so that a task counts as handed out only when the answer is about to leave.
     async with request.app.state.sessions.begin() as session:
         leases, tasks, control = await jobs.poll(session, node, body, settings)
@@ -123,6 +123,7 @@ async def poll(
         pending_approvals=approvals,
         acceptances=acceptances,
         control=control,
+        study_ends=ends,
     )
 
 
