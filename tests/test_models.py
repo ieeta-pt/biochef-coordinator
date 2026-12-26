@@ -18,6 +18,7 @@ from coordinator.models import (
     ResultMember,
     SignedJobRequest,
     Statement,
+    StudyDraft,
     StudyVersion,
     TaskDecision,
     TaskEnvelope,
@@ -31,6 +32,7 @@ from tests.documents import (
     SEALED_DIGEST,
     SIGNATURE,
     acceptance,
+    draft,
     node_decision,
     request_refusal,
     statement,
@@ -405,6 +407,54 @@ def test_a_result_only_member_has_no_login_token_and_no_signing_key(field, value
     member = {"member": "m-03", "result_key": MEMBER_KEYS["result_key"], field: value}
     with pytest.raises(ValidationError, match=rf"ResultMember\.{field}\s+Extra inputs"):
         StudyVersion.model_validate(study(members=study()["members"][:2] + [member]))
+
+
+# Names and start dates: signed with the draft and the version, and only read.
+
+NAMED = {"name": "Rare variants", "starts_at": "2027-01-04T09:00:00.000+01:00"}
+
+
+@pytest.mark.parametrize(("model", "document"), [(StudyVersion, study), (StudyDraft, draft)])
+@pytest.mark.parametrize("fields", [{}, NAMED, {"name": None, "starts_at": None}])
+def test_a_study_with_or_without_a_name_and_start_comes_back_as_signed(model, document, fields):
+    signed = rfc8785.dumps(document(**fields))
+    parsed = model.model_validate(json.loads(signed))
+    assert rfc8785.dumps(dump(parsed)) == signed
+
+
+@pytest.mark.parametrize(("model", "document"), [(StudyVersion, study), (StudyDraft, draft)])
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"name": ""}, "at least 1 character"),
+        ({"name": "x" * 201}, "at most 200 characters"),
+        ({"name": " Rare variants"}, "no spaces around it"),
+        ({"name": "Rare\nvariants"}, "one line"),
+        ({"name": "Rare \u202evariants"}, "one line"),
+        ({"name": "Rare\u2028variants"}, "one line"),
+        ({"name": "Rare\u200bvariants"}, "one line"),
+        ({"starts_at": "2027-01-04T09:00:00"}, "zone"),
+        ({"starts_at": "next monday"}, "ISO 8601"),
+    ],
+    ids=[
+        "empty",
+        "201 characters",
+        "space before",
+        "new line",
+        "right to left override",
+        "line separator",
+        "zero width space",
+        "no zone",
+        "not a date",
+    ],
+)
+def test_a_name_or_start_that_breaks_the_rules_is_refused(model, document, changes, message):
+    with pytest.raises(ValidationError, match=message):
+        model.model_validate(document(**changes))
+
+
+def test_a_name_of_200_characters_in_any_script_is_accepted():
+    StudyVersion.model_validate(study(name="Étude " + "ж" * 194))
 
 
 # Acceptances: every member signs one, with or without a token for a node.

@@ -94,6 +94,18 @@ def study(**changes):
     } | changes
 
 
+def draft(**changes):
+    """What a study's proposer signs first."""
+    return {
+        "schema": "biochef.study-draft.v1",
+        "goal": "Allele frequencies of variant X in two cohorts",
+        "nodes": [{"node": node, "datasets": ["reads"]} for node in CERTIFICATES],
+        "proposer": {"ls_aai_id": "ana", "binding_token": "eyJ...", **MEMBER_KEYS},
+        "created_at": "2026-12-01T09:00:00Z",
+        "signature": {"alg": "ES256", "sig": SIGNATURE},
+    } | changes
+
+
 def node_decision(**changes):
     """A study approval as the agent's node/decisions.py builds it, with every field."""
     return {

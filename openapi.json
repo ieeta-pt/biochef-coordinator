@@ -284,7 +284,7 @@
       },
       "EncryptedPayload": {
         "additionalProperties": false,
-        "description": "The task's payload, encrypted for the node with age.\n\nDecrypted, it is a JSON object with workflow, the workflow to run, whose digest must be\nworkflow_digest. It has no visas: each node fetches them itself with the member's token\nsealed beside the request (biochef-infra docs/identity.md). Until the payload maps\ndatasets to the workflow's inputs (a follow-up), a provisional convention applies: each\ninput node takes the one dataset file named after it (reads takes reads or reads.fastq).\nA node refuses anything it cannot match, and never guesses.",
+        "description": "The task's payload, encrypted for the node with age.\n\nDecrypted, it is a JSON object with workflow, the workflow to run, whose digest must be\nworkflow_digest, and it may have inputs, which says the dataset each input node reads:\n{\"<input node's id>\": {\"dataset\": \"<dataset's id>\"}}. Without inputs, each input node\ntakes the one dataset file named after it (reads takes reads or reads.fastq). A node\nrefuses anything it cannot match, and never guesses. The payload has no visas: each node\nfetches them itself with the member's token sealed beside the request (biochef-infra\ndocs/identity.md).",
         "properties": {
           "ciphertext": {
             "description": "The age ciphertext, in its binary form, in base64.",
@@ -752,7 +752,7 @@
             "type": "integer"
           },
           "types": {
-            "description": "File name suffixes allowed to leave, compared exactly with what follows the last dot, such as tsv.",
+            "description": "BioChef data types allowed to leave, such as TEXT or VCF, compared without regard to case. A file leaves only if every type the tool's recipe declares for that output is in the list, since the file can be any of them. A file name suffix, such as tsv, still matches what follows the last dot of the file's name.",
             "items": {
               "type": "string"
             },
@@ -1547,6 +1547,20 @@
             "title": "Goal",
             "type": "string"
           },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The study's name. One line of up to 200 characters, with no spaces around it and no control or invisible characters (Unicode categories Cc, Cf, Zl and Zp).",
+            "title": "Name"
+          },
           "nodes": {
             "items": {
               "$ref": "#/components/schemas/DraftNode"
@@ -1564,6 +1578,19 @@
           },
           "signature": {
             "$ref": "#/components/schemas/Signature"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the study starts, to be read only: no node holds to it.",
+            "title": "Starts At"
           }
         },
         "required": [
@@ -1635,6 +1662,20 @@
             "title": "Members",
             "type": "array"
           },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The study's name. When the version has none, the draft's name is the study's. One line of up to 200 characters, with no spaces around it and no control or invisible characters (Unicode categories Cc, Cf, Zl and Zp).",
+            "title": "Name"
+          },
           "nodes": {
             "items": {
               "$ref": "#/components/schemas/StudyNode"
@@ -1673,6 +1714,19 @@
           },
           "signature": {
             "$ref": "#/components/schemas/Signature"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the study starts, to be read only: no node holds to it.",
+            "title": "Starts At"
           },
           "study_id": {
             "description": "The study's id: a SHA-256 digest of its content, the same in every version.",
