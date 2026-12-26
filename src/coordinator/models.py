@@ -355,6 +355,18 @@ class JoinRequest(MemberLogin):
     signature: Signature
 
 
+class StudyEnd(Signed):
+    """The proposer ended the study before its date (biochef.study-end.v1), signed with the
+    draft's key. It holds for the version it names and the versions before it."""
+
+    schema_: Literal["biochef.study-end.v1"] = Field(alias="schema")
+    study_id: Digest
+    version: StudyVersionNumber = Field(description="The newest version when it was signed.")
+    ends_at: Timestamp = Field(description="From when the study has ended.")
+    at: Timestamp
+    signature: Signature
+
+
 class Joining(BaseModel):
     """GET /studies/{id}/versions/{v}/joining: what a node checks the members against"""
 
@@ -731,6 +743,12 @@ class PollResponse(BaseModel):
         "of each member, so fetching them again changes nothing."
     )
     control: list[ControlMessage]
+    study_ends: list[StudyEnd] = Field(
+        default_factory=list,
+        description="Studies whose proposer ended them before their date, each as the proposer "
+        "signed it. The node checks the signature with the draft's key. Listed at every poll "
+        "while a version it holds for has not reached its own date.",
+    )
 
 
 class NodeDecision(Signed):

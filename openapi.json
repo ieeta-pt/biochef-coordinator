@@ -1053,6 +1053,14 @@
             "title": "Site List Version",
             "type": "integer"
           },
+          "study_ends": {
+            "description": "Studies whose proposer ended them before their date, each as the proposer signed it. The node checks the signature with the draft's key. Listed at every poll while a version it holds for has not reached its own date.",
+            "items": {
+              "$ref": "#/components/schemas/StudyEnd"
+            },
+            "title": "Study Ends",
+            "type": "array"
+          },
           "tasks": {
             "items": {
               "$ref": "#/components/schemas/TaskEnvelope"
@@ -1575,6 +1583,53 @@
           "signature"
         ],
         "title": "StudyDraft",
+        "type": "object"
+      },
+      "StudyEnd": {
+        "additionalProperties": false,
+        "description": "The proposer ended the study before its date (biochef.study-end.v1), signed with the\ndraft's key. It holds for the version it names and the versions before it.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "ends_at": {
+            "description": "From when the study has ended.",
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "schema": {
+            "const": "biochef.study-end.v1",
+            "title": "Schema",
+            "type": "string"
+          },
+          "signature": {
+            "$ref": "#/components/schemas/Signature"
+          },
+          "study_id": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Study Id",
+            "type": "string"
+          },
+          "version": {
+            "description": "The newest version when it was signed.",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema",
+          "study_id",
+          "version",
+          "ends_at",
+          "at",
+          "signature"
+        ],
+        "title": "StudyEnd",
         "type": "object"
       },
       "StudyNode": {
@@ -2277,7 +2332,7 @@
     },
     "/api/agent/v1/poll": {
       "post": {
-        "description": "A task the node lists in active stays its own, even when its lease has run out. One it\naccepted and leaves out of several polls in a row, with no result, has failed. While the\nstudies registry does not answer, tasks go on and nothing waits for approval.",
+        "description": "A task the node lists in active stays its own, even when its lease has run out. One it\naccepted and leaves out of several polls in a row, with no result, has failed. While the\nstudies registry does not answer, tasks go on, and no approvals or ends come down.",
         "operationId": "poll_api_agent_v1_poll_post",
         "requestBody": {
           "content": {

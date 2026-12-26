@@ -1,11 +1,17 @@
 """What is not about jobs: who a node is, the site list, the study documents, and the edge."""
 
+import base64
 import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+import rfc8785
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
 from coordinator import sites
 from coordinator.main import app
@@ -246,6 +252,146 @@ def test_a_list_from_the_registry_that_is_not_one_does_not_stop_the_jobs(world, 
     submitted(Researcher(world, ANA).submit("node-a"))
     polled = a.poll()
     assert polled["tasks"] and polled["pending_approvals"] == []
+
+
+# Studies ended before their date
+
+PROPOSER_KEY = {
+    "x": "TDYkbDdmrN8dVGq-05tmyy1CFLOea4m90BTOCvQXY4U",
+    "y": "8hTUUHdFFadsn3zjZnVv4MhH16nRo6f8GOisdK4ZzO0",
+}
+"""The public signing key of the proposer of the shared test vectors' study."""
+MEMBER_KEY = {
+    "x": "iUzxk6_veg35znRAG_lTLd9GmlHMrN1ps_B2wC19XXc",
+    "y": "NpFEO-o1-zz1jc_fNGdcCuGSEKWjiELpwXV1Jtn2V5o",
+}
+"""The other member's, which did not sign the end."""
+VECTOR_END = {
+    "schema": "biochef.study-end.v1",
+    "study_id": "sha256:cf60705b38cc6ff3b2be5edc530111985d72658472573986a8c8eba6fefa4e61",
+    "version": 1,
+    "ends_at": "2027-01-15T18:00:00Z",
+    "at": "2027-01-15T18:00:00Z",
+    "signature": {
+        "alg": "ES256",
+        "sig": "Ak0Hj76Aab2aWmTuAOp7WayD5sNKaApkCUl2OKlM9Esr2zpc"
+        "--gbMS2QYwsaQPVldYNqYNrCmCXdluve2emIbQ",
+    },
+}
+"""The study end of the shared test vectors, as the proposer signed it."""
+
+
+def end(**changes):
+    return {
+        "schema": "biochef.study-end.v1",
+        "study_id": STUDY_ID,
+        "version": 3,
+        "ends_at": "2026-12-01T09:30:00.000Z",
+        "at": "2026-12-01T09:29:58.5+00:00",
+        "signature": {"alg": "ES256", "key": None, "sig": SIGNATURE},
+    } | changes
+
+
+def pending(world, node, **listed):
+    world.studies.answers["GET", f"/internal/v1/nodes/{node}/pending"] = (
+        200,
+        {"pending_approvals": [], "acceptances": []} | listed,
+    )
+
+
+def es256_valid(key, document):
+    """What the node does with an end: the proposer's ES256 signature over its RFC 8785 form,
+    without the signature."""
+    public = ec.EllipticCurvePublicNumbers(
+        *(int.from_bytes(base64.urlsafe_b64decode(key[c] + "="), "big") for c in "xy"),
+        ec.SECP256R1(),
+    ).public_key()
+    raw = base64.urlsafe_b64decode(document["signature"]["sig"] + "==")
+    signature = encode_dss_signature(int.from_bytes(raw[:32]), int.from_bytes(raw[32:]))
+    unsigned = {k: v for k, v in document.items() if k != "signature"}
+    try:
+        public.verify(signature, rfc8785.dumps(unsigned), ec.ECDSA(hashes.SHA256()))
+    except InvalidSignature:
+        return False
+    return True
+
+
+def test_an_end_reaches_the_node_as_the_registry_gave_it_and_no_other_node(world, a):
+    sent = end()
+    pending(world, "node-a", ends=[sent])
+    assert a.poll()["study_ends"] == [sent]
+    assert Agent(world, "node-b").poll()["study_ends"] == []
+
+
+def test_a_registry_without_ends_gives_none(world, a):
+    assert a.poll()["study_ends"] == []
+
+
+@pytest.mark.parametrize(
+    "listed",
+    [
+        None,
+        "an end",
+        [None],
+        [{}],
+        [end(schema="biochef.study-draft.v1")],
+        [end(study_id="b" * 64)],
+        [end(version=0)],
+        [end(version="3")],
+        [end(ends_at="2026-12-01T09:30:00")],
+        [end(signature={"alg": "ES256", "sig": "short"})],
+    ],
+)
+def test_ends_that_are_not_ends_are_left_out(world, a, listed):
+    waiting = {"kind": "study", "study_id": STUDY_ID, "version": 3, "digest": DIGEST}
+    pending(world, "node-a", pending_approvals=[waiting], ends=listed)
+    polled = a.poll()
+    assert polled["study_ends"] == [] and polled["pending_approvals"] == [waiting]
+
+
+def test_of_two_ends_the_node_gets_the_good_one_its_approvals_and_its_tasks(world, a, caplog):
+    waiting = {"kind": "study", "study_id": STUDY_ID, "version": 3, "digest": DIGEST}
+    good, bad = end(), end(study_id=DIGEST, by="the coordinator")
+    pending(world, "node-a", pending_approvals=[waiting], ends=[bad, good])
+    submitted(Researcher(world, ANA).submit("node-a"))
+    polled = a.poll()
+    assert polled["study_ends"] == [good]
+    assert polled["pending_approvals"] == [waiting] and polled["tasks"]
+    assert "an end that is not one" in caplog.text
+
+
+def test_with_a_bad_list_from_the_registry_the_ends_still_come(world, a):
+    sent = end()
+    pending(world, "node-a", pending_approvals=[{}], ends=[sent])
+    polled = a.poll()
+    assert polled["study_ends"] == [sent] and polled["pending_approvals"] == []
+
+
+@pytest.mark.parametrize("registry", ["down", "failing"])
+def test_without_the_registry_tasks_and_cancels_go_on(world, a, monkeypatch, registry):
+    ana = Researcher(world, ANA)
+    canceled = submitted(ana.submit("node-a"))
+    held = a.take()
+    ana.call("POST", f"/jobs/{canceled}/cancel")
+    submitted(ana.submit("node-a", request_id="rq_2"))
+    if registry == "down":
+        monkeypatch.setattr(
+            app.state.studies.http, "_base_url", sites.httpx2.URL("https://localhost:1")
+        )
+    else:
+        world.studies.answers["GET", "/internal/v1/nodes/node-a/pending"] = (500, b"")
+    polled = a.poll(held)
+    assert polled["control"] == [{"type": "cancel", "task_id": held["task_id"], "attempt": 1}]
+    assert polled["tasks"] and polled["study_ends"] == []
+
+
+def test_the_vector_end_reaches_the_node_and_its_signature_checks(world, a):
+    pending(world, "node-a", ends=[VECTOR_END])
+    (received,) = a.poll()["study_ends"]
+    assert received == VECTOR_END
+    assert es256_valid(PROPOSER_KEY, received)
+    assert not es256_valid(MEMBER_KEY, received)
+    assert not es256_valid(PROPOSER_KEY, received | {"ends_at": "2027-01-15T18:00:01Z"})
 
 
 def approval(**changes):
