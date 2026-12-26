@@ -6,6 +6,7 @@ These are API documents, not database tables.
 import base64
 import binascii
 import hashlib
+import unicodedata
 from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
@@ -73,6 +74,36 @@ Timestamp = Annotated[
     WithJsonSchema({"type": "string", "format": "date-time"}),
 ]
 """A date and time inside a signed document, kept as the exact string that was signed."""
+
+MAX_NAME_CHARS = 200
+
+# Control, format and line or paragraph separators: what can break a name over lines or
+# change the order it reads in (U+202E). The studies registry and the agent refuse the same.
+HIDDEN = {"Cc", "Cf", "Zl", "Zp"}
+
+
+def _plain_name(value: str) -> str:
+    if value != value.strip():
+        raise ValueError("a name has no spaces around it")
+    if any(unicodedata.category(char) in HIDDEN for char in value):
+        raise ValueError("a name is one line, with no control or invisible characters")
+    return value
+
+
+Name = Annotated[
+    str,
+    StringConstraints(min_length=1, max_length=MAX_NAME_CHARS),
+    AfterValidator(_plain_name),
+]
+NAME_RULES = (
+    "One line of up to 200 characters, with no spaces around it and no control or invisible "
+    "characters (Unicode categories Cc, Cf, Zl and Zp)."
+)
+
+StartsAt = Annotated[
+    Timestamp | None,
+    Field(description="When the study starts, to be read only: no node holds to it."),
+]
 
 
 class Signed(BaseModel):
@@ -196,7 +227,13 @@ class StudyVersion(Signed):
     )
     version: int
     previous_digest: Digest | None = None
+    name: Name | None = Field(
+        None,
+        description="The study's name. When the version has none, the draft's name is the "
+        "study's. " + NAME_RULES,
+    )
     goal: str
+    starts_at: StartsAt = None
     members: list[Member | ResultMember] = Field(
         description="Members with keys and a login token can run jobs once they accept the "
         "version; result-only members just receive results."
@@ -337,7 +374,9 @@ class StudyDraft(Signed):
     signature included, so a node can recompute it."""
 
     schema_: Literal["biochef.study-draft.v1"] = Field(alias="schema")
+    name: Name | None = Field(None, description="The study's name. " + NAME_RULES)
     goal: str
+    starts_at: StartsAt = None
     nodes: list[DraftNode]
     proposer: MemberLogin
     created_at: Timestamp

@@ -1547,6 +1547,20 @@
             "title": "Goal",
             "type": "string"
           },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The study's name. One line of up to 200 characters, with no spaces around it and no control or invisible characters (Unicode categories Cc, Cf, Zl and Zp).",
+            "title": "Name"
+          },
           "nodes": {
             "items": {
               "$ref": "#/components/schemas/DraftNode"
@@ -1564,6 +1578,19 @@
           },
           "signature": {
             "$ref": "#/components/schemas/Signature"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the study starts, to be read only: no node holds to it.",
+            "title": "Starts At"
           }
         },
         "required": [
@@ -1635,6 +1662,20 @@
             "title": "Members",
             "type": "array"
           },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The study's name. When the version has none, the draft's name is the study's. One line of up to 200 characters, with no spaces around it and no control or invisible characters (Unicode categories Cc, Cf, Zl and Zp).",
+            "title": "Name"
+          },
           "nodes": {
             "items": {
               "$ref": "#/components/schemas/StudyNode"
@@ -1673,6 +1714,19 @@
           },
           "signature": {
             "$ref": "#/components/schemas/Signature"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the study starts, to be read only: no node holds to it.",
+            "title": "Starts At"
           },
           "study_id": {
             "description": "The study's id: a SHA-256 digest of its content, the same in every version.",
