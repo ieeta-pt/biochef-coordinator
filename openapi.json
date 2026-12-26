@@ -126,6 +126,17 @@
             "title": "State",
             "type": "string"
           },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Step"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While running: the step the run is on."
+          },
           "task_id": {
             "title": "Task Id",
             "type": "string"
@@ -915,6 +926,25 @@
             "title": "Task Id",
             "type": "string"
           },
+          "withheld_because": {
+            "anyOf": [
+              {
+                "enum": [
+                  "output_rules",
+                  "manager",
+                  "airlock",
+                  "keys_not_listed",
+                  "unreadable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when withheld, and even then optional: why, as a code.",
+            "title": "Withheld Because"
+          },
           "workflow_digest": {
             "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Workflow Digest",
@@ -1534,6 +1564,36 @@
         "title": "StatementSubject",
         "type": "object"
       },
+      "Step": {
+        "description": "The step a run is on: the number-th of `of`, since a moment the node gives.",
+        "properties": {
+          "number": {
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "of": {
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Of",
+            "type": "integer"
+          },
+          "since": {
+            "description": "When this step began, by the node's clock.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "of",
+          "since"
+        ],
+        "title": "Step",
+        "type": "object"
+      },
       "StudyDraft": {
         "additionalProperties": false,
         "description": "What the proposer signs first. The study's id is the SHA-256 of its RFC 8785 form,\nsignature included, so a node can recompute it.",
@@ -1820,6 +1880,17 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Step"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While running, the step the run is on; when failed, where it stopped."
           }
         },
         "required": [
@@ -1921,6 +1992,17 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Step"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last step its node said the run was on: where it is while running, where it stopped once failed, and the last one after that. Absent when the node never said."
           }
         },
         "required": [
@@ -3576,6 +3658,108 @@
       }
     },
     "/api/v1/studies/{study_id}/jobs": {
+      "get": {
+        "description": "Only the jobs the caller submitted: those of other members are not listed, nor\ncounted. To read further back, send the submitted_at of the last one as before. The\ncoordinator does not know which studies exist, so a study it has no job of gives an\nempty list.",
+        "operationId": "list_jobs_api_v1_studies__study_id__jobs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only jobs submitted before this moment.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only jobs submitted before this moment.",
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JobState"
+                  },
+                  "title": "Response List Jobs Api V1 Studies  Study Id  Jobs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No valid ID token."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The identity provider cannot be reached, or serves no usable keys, so no ID token can be checked."
+          }
+        },
+        "security": [
+          {
+            "IdToken": []
+          }
+        ],
+        "summary": "The caller's own jobs in a study, newest first",
+        "tags": [
+          "researcher"
+        ]
+      },
       "post": {
         "description": "Every well-formed submission is queued: whether the member, the node and the workflow\nbelong to the study is for each node to check. A task waits for its node until its\nnot_after. Sending the same submission again, with the bytes signed the first time,\nreturns the same job and queues nothing. A submission that was refused leaves its\nrequest_id free.",
         "operationId": "submit_job_api_v1_studies__study_id__jobs_post",

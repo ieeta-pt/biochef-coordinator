@@ -10,7 +10,7 @@ Every call to the researcher API (`/api/v1`) carries the member's ID token from 
 
 | API | Who calls it | What for |
 |---|---|---|
-| `/api/v1` | the editor, for a member | submit, follow and cancel jobs, read their results, see the nodes |
+| `/api/v1` | the editor, for a member | submit, list, follow and cancel jobs, read their results, see the nodes |
 | `/api/agent/v1` | each node's agent | poll for tasks, answer them, send results, read study documents, send decisions |
 
 Studies, acceptances and workflows are in the studies registry, which the editor reaches itself. The coordinator reads them there when a node asks, over mutual TLS, and keeps no copy.
@@ -29,6 +29,8 @@ Studies, acceptances and workflows are in the studies registry, which the editor
 | A node accepted a task and leaves it out of 3 polls in a row, with no result | The task fails with `lost_by_node`, and the member sends a new job |
 | The coordinator is down | Agents keep their results and send them once it is back |
 | A node leaves the site list | Its tasks fail with `not_on_site_list` |
+
+**Following a job.** `GET /api/v1/studies/{study_id}/jobs` lists the caller's own jobs in a study, newest first, 50 at a time by default and at most 100 (`limit`), and those submitted before a moment (`before`, a date and time with its zone, the `submitted_at` of the last one) to read further back. Other members' jobs are neither listed nor counted. An agent may say in its polls and events which step a run is on, `{number, of, since}`. Each task keeps the newest by `since`, the moment the node says the step began, so a late poll never moves it back. It stays where a run failed, at barrier 1, and once the result is in. An agent that never says it leaves the field out. A change of step alone is a new event on `/jobs/{job_id}/events`. A withheld result's signed statement may say why, as one code in `withheld_because`: `output_rules`, `manager`, `airlock`, `keys_not_listed` or `unreadable`.
 
 **Results.** The member who submitted the job reads them. The other members do too when the study version says `all_members`, which is looked up at every read. To anyone else the job does not exist.
 
