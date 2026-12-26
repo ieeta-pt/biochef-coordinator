@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     AfterValidator,
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -480,6 +481,13 @@ class JobSubmission(BaseModel):
         return self
 
 
+WithheldBecause = Literal["output_rules", "manager", "airlock", "keys_not_listed", "unreadable"]
+"""Why a node withheld a result: no file passed the study's output rules; the node's data
+manager did not let it leave; the node's airlock did not; the study no longer lists the keys
+of whoever asked; or a file changed or could not be read. A code, never free text, so that
+no data can leave the node this way."""
+
+
 class StatementSubject(Signed):
     name: str
     digest: dict[str, str]
@@ -511,6 +519,15 @@ class PartialPredicate(Signed):
         description="The result keys the partial is encrypted for: the submitter's, or every "
         "member's (result_recipients).",
     )
+    withheld_because: WithheldBecause | None = Field(
+        None, description="Only when withheld, and even then optional: why, as a code."
+    )
+
+    @model_validator(mode="after")
+    def _why_only_when_withheld(self) -> Self:
+        if self.withheld_because is not None and self.decision != "withheld":
+            raise ValueError("only a withheld partial says why it was withheld")
+        return self
 
 
 class Statement(Signed):
@@ -630,6 +647,23 @@ class Capacity(BaseModel):
 AgentTaskState = Literal["queued", "running", "barrier_1", "held", "failed", "canceled"]
 """A task's state as the agent reports it."""
 
+MAX_STEPS = 1000
+"""Steps one workflow has at most: far above what the editor builds."""
+
+
+class Step(BaseModel):
+    """The step a run is on: the number-th of `of`, since a moment the node gives."""
+
+    number: int = Field(ge=1, le=MAX_STEPS)
+    of: int = Field(ge=1, le=MAX_STEPS)
+    since: AwareDatetime = Field(description="When this step began, by the node's clock.")
+
+    @model_validator(mode="after")
+    def _number_within_of(self) -> Self:
+        if self.number > self.of:
+            raise ValueError("number is at most of")
+        return self
+
 
 class ActiveTask(BaseModel):
     """A task the agent holds. Listing its lease renews it, even once it ran out"""
@@ -638,6 +672,7 @@ class ActiveTask(BaseModel):
     attempt: int
     lease_id: str
     state: AgentTaskState
+    step: Step | None = Field(None, description="While running: the step the run is on.")
 
 
 class PollRequest(BaseModel):
@@ -898,6 +933,9 @@ class TaskEvent(BaseModel):
     reason: FailureReason | None = Field(
         None, description="Only when failed, and then required. Never free text."
     )
+    step: Step | None = Field(
+        None, description="While running, the step the run is on; when failed, where it stopped."
+    )
 
     @model_validator(mode="after")
     def _reason_only_when_failed(self) -> Self:
@@ -945,6 +983,12 @@ class TaskState(BaseModel):
     )
     refusal: TaskRefusal | None = Field(
         None, description="Only when refused: the node's signed refusal, for the editor to check."
+    )
+    step: Step | None = Field(
+        None,
+        description="The last step its node said the run was on: where it is while running, "
+        "where it stopped once failed, and the last one after that. Absent when the node "
+        "never said.",
     )
 
 

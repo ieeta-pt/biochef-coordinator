@@ -86,6 +86,11 @@ class Task(Base):
     # node, member or coordinator. Only what the node ended itself may be sent again.
     ended_by: Mapped[str | None] = mapped_column(String(12))
 
+    # The last step the node said the run was on, all three or none. Kept once it ends.
+    step_number: Mapped[int | None] = mapped_column(Integer)
+    step_of: Mapped[int | None] = mapped_column(Integer)
+    step_since: Mapped[datetime | None]
+
 
 class Partial(Base):
     """What a node uploaded for a task, and its signed statement once committed."""
