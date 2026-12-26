@@ -193,8 +193,10 @@ class OutputRules(Signed):
     aggregates_only: bool
     min_count: int
     types: list[str] = Field(
-        description="File name suffixes allowed to leave, compared exactly with what follows "
-        "the last dot, such as tsv."
+        description="BioChef data types allowed to leave, such as TEXT or VCF, compared without "
+        "regard to case. A file leaves only if every type the tool's recipe declares for that "
+        "output is in the list, since the file can be any of them. A file name suffix, such as "
+        "tsv, still matches what follows the last dot of the file's name."
     )
     max_bytes: int
 
@@ -459,11 +461,12 @@ class EncryptedPayload(Signed):
     """The task's payload, encrypted for the node with age.
 
     Decrypted, it is a JSON object with workflow, the workflow to run, whose digest must be
-    workflow_digest. It has no visas: each node fetches them itself with the member's token
-    sealed beside the request (biochef-infra docs/identity.md). Until the payload maps
-    datasets to the workflow's inputs (a follow-up), a provisional convention applies: each
-    input node takes the one dataset file named after it (reads takes reads or reads.fastq).
-    A node refuses anything it cannot match, and never guesses.
+    workflow_digest, and it may have inputs, which says the dataset each input node reads:
+    {"<input node's id>": {"dataset": "<dataset's id>"}}. Without inputs, each input node
+    takes the one dataset file named after it (reads takes reads or reads.fastq). A node
+    refuses anything it cannot match, and never guesses. The payload has no visas: each node
+    fetches them itself with the member's token sealed beside the request (biochef-infra
+    docs/identity.md).
     """
 
     enc: Literal["age-x25519"]
