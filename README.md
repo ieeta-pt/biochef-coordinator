@@ -32,7 +32,7 @@ Studies, acceptances and workflows are in the studies registry, which the editor
 
 **Results.** The member who submitted the job reads them. The other members do too when the study version says `all_members`, which is looked up at every read. To anyone else the job does not exist.
 
-**Studies ended early.** When a study's proposer ends it before its date, the studies registry lists the signed end for each node that a version up to it names. The coordinator hands it to that node in `study_ends` at every poll, as it came, until the date of the version it names; the node checks the proposer's signature. An end that is not one is left out and logged, and the rest of the poll goes on. The coordinator does not decide for the nodes: the study's tasks still in the queue stay there, and its jobs are queued as before.
+**Studies ended early.** When a study's proposer ends it before its date, the studies registry lists the signed end for each node that a version up to it names. The coordinator hands it to that node in `study_ends` at every poll, as it came, for as long as the registry lists it; the node checks the proposer's signature. An end that is not one is left out and logged, and the rest of the poll goes on. The coordinator does not decide for the nodes: the study's tasks still in the queue stay there, and its jobs are queued as before.
 
 **What is kept.** A task's sealed token goes when the task ends, or at its `not_after`. A job and its results go 30 days after its last task ended.
 

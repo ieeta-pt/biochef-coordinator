@@ -747,7 +747,7 @@ class PollResponse(BaseModel):
         default_factory=list,
         description="Studies whose proposer ended them before their date, each as the proposer "
         "signed it. The node checks the signature with the draft's key. Listed at every poll "
-        "until the date of the version the end names.",
+        "while a version it holds for has not reached its own date.",
     )
 
 
