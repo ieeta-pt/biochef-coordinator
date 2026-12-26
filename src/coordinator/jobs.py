@@ -36,6 +36,7 @@ from coordinator.models import (
     PartialCommit,
     PollRequest,
     SiteStatus,
+    Step,
     TaskDecision,
     TaskEnvelope,
     TaskEvent,
@@ -73,6 +74,22 @@ def canonical(document: BaseModel, **options) -> bytes:
 def end(task: Task, state: str, by: str, at: datetime, reason: str | None = None) -> None:
     task.state, task.ended_by, task.ended_at, task.reason = state, by, at, reason
     task.sealed_token = None
+
+
+def keep_step(task: Task, step: Step | None, failed: bool = False) -> None:
+    """Keep the step the node says the run is on, or the one that failed.
+
+    Calls can arrive in any order: a poll and an event, or two polls through two instances.
+    The step a run is on is the first that has not finished, so its number only goes up,
+    and one that is not higher is late or says nothing new. since does not order them:
+    steps can run at the same time, and step 3 may have begun before step 2. The step that
+    failed is the node's last word on the run, and is kept whatever came before.
+    """
+    if step is None:
+        return
+    if not failed and task.step_number is not None and step.number <= task.step_number:
+        return
+    task.step_number, task.step_of, task.step_since = step.number, step.of, step.since
 
 
 # For members
@@ -144,6 +161,37 @@ async def state_of(session: AsyncSession, job: Job) -> JobState:
     tasks = (
         await session.scalars(select(Task).where(Task.job_id == job.job_id).order_by(Task.node))
     ).all()
+    return _state(job, tasks)
+
+
+async def jobs_of(
+    session: AsyncSession, study_id: str, member: str, limit: int, before: datetime | None
+) -> list[JobState]:
+    """The member's own jobs in a study, newest first, submitted before `before` if given."""
+    query = select(Job).where(Job.study_id == study_id, Job.submitted_by == member)
+    if before is not None:
+        query = query.where(Job.submitted_at < before)
+    found = (
+        await session.scalars(
+            query.order_by(Job.submitted_at.desc(), Job.job_id.desc()).limit(limit)
+        )
+    ).all()
+    tasks: dict[str, list[Task]] = {job.job_id: [] for job in found}
+    rows = await session.scalars(
+        select(Task).where(Task.job_id.in_(list(tasks))).order_by(Task.node)
+    )
+    for task in rows:
+        tasks[task.job_id].append(task)
+    return [_state(job, tasks[job.job_id]) for job in found]
+
+
+def _step(task: Task) -> dict:
+    if task.step_number is None:
+        return {}
+    return {"step": {"number": task.step_number, "of": task.step_of, "since": task.step_since}}
+
+
+def _state(job: Job, tasks: list[Task]) -> JobState:
     if any(task.ended_at is None for task in tasks):
         state = "running"
     elif job.canceled_at is not None:
@@ -166,6 +214,7 @@ async def state_of(session: AsyncSession, job: Job) -> JobState:
                 {"node": task.node, "state": task.state, "attempt": task.attempt}
                 | ({"reason": task.reason} if task.reason else {})
                 | ({"refusal": json.loads(task.refusal)} if task.refusal else {})
+                | _step(task)
             )
             for task in tasks
         ],
@@ -286,6 +335,8 @@ async def poll(
             task.missed_polls = 0
             if task.verdict == "accepted" and active.state in ("running", "barrier_1"):
                 task.state = active.state
+                if active.state == "running":
+                    keep_step(task, active.step)
 
     again = []
     for key, task in tasks.items():
@@ -399,6 +450,8 @@ async def event(
     if task.ended_at is not None or said.seq <= task.last_event:
         return
     task.last_event = said.seq
+    if task.verdict == "accepted" and said.state in ("running", "failed"):
+        keep_step(task, said.step, failed=said.state == "failed")
     if said.state in ("failed", "canceled"):
         end(task, said.state, "node", now(), said.reason)
     elif task.verdict == "accepted" and said.state in ("running", "barrier_1"):
